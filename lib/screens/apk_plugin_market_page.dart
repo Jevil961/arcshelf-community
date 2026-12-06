@@ -78,6 +78,8 @@ class _ApkPluginMarketPageState extends State<ApkPluginMarketPage> {
                   ),
                   const SizedBox(height: 12),
                   const Text('ArcShelf 不会向插件传递登录凭据、书库文件或阅读记录。'),
+                  const SizedBox(height: 12),
+                  const Text('支持作者自行签名，无需官方证书。使用 MT 等工具签名时，请保留同一作者证书用于后续升级。'),
                   const SizedBox(height: 16),
                   SelectableText(
                     '${plugin.package}\n${plugin.versionName} (${plugin.versionCode})\n作者：${plugin.descriptor.author}\n\n证书 SHA-256\n${plugin.certificate}',
@@ -109,7 +111,7 @@ class _ApkPluginMarketPageState extends State<ApkPluginMarketPage> {
   });
   Future<void> _resources() async {
     final uri = Uri.parse(
-      'https://github.com/Jevil961/arcshelf-community/tree/main/plugins/sdk',
+      'https://github.com/Jevil961/arcshelf-extensions/tree/main/sdk',
     );
     if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
       _message('无法打开开发包下载');

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../services/arcshelf_plugin_repository.dart';
 import '../services/plugin_repository.dart';
 import '../stores/plugin_repository_store.dart';
 
@@ -72,45 +74,122 @@ class _PluginRepositoriesPageState extends State<PluginRepositoriesPage> {
     // Dispose after the route has completed its transition.
     WidgetsBinding.instance.addPostFrameCallback((_) => controller.dispose());
     if (input == null || input.trim().isEmpty || !mounted) return;
-    await _action(() async {
-      final descriptor = await widget.store.prepare(input);
-      if (!mounted) return;
-      final trusted = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: Text('添加 ${descriptor.name}'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('此仓库的发布者可以提供和更新插件。安装 APK 前仍会检查作者证书，并由系统确认安装。'),
-                const SizedBox(height: 16),
-                SelectableText(descriptor.homepage),
-                const SizedBox(height: 16),
-                const Text('发布者公钥 SHA-256'),
-                const SizedBox(height: 6),
-                SelectableText(
-                  descriptor.fingerprint,
-                  style: Theme.of(dialogContext).textTheme.bodySmall,
-                ),
-              ],
-            ),
+    await _reviewAndAdd(input);
+  }
+
+  Future<void> _reviewAndAdd(String input) => _action(() async {
+    final descriptor = await widget.store.prepare(input);
+    if (!mounted) return;
+    final trusted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('添加 ${descriptor.name}'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('此仓库的发布者可以提供和更新插件。安装 APK 前仍会检查作者证书，并由系统确认安装。'),
+              const SizedBox(height: 16),
+              SelectableText(descriptor.homepage),
+              const SizedBox(height: 16),
+              const Text('发布者公钥 SHA-256'),
+              const SizedBox(height: 6),
+              SelectableText(
+                descriptor.fingerprint,
+                style: Theme.of(dialogContext).textTheme.bodySmall,
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('信任并添加'),
-            ),
-          ],
         ),
-      );
-      if (trusted == true) await widget.store.add(descriptor);
-    });
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('信任并添加'),
+          ),
+        ],
+      ),
+    );
+    if (trusted == true) {
+      await widget.store.add(descriptor);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('仓库已添加，返回 APK 扩展即可选择安装插件')),
+        );
+      }
+    }
+  });
+
+  Future<void> _openArcShelfRepository() async {
+    final opened = await launchUrl(
+      Uri.parse(arcShelfPluginRepositoryHomepage),
+      mode: LaunchMode.externalApplication,
+    );
+    if (!opened && mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('暂时无法打开 GitHub，请稍后重试')));
+    }
+  }
+
+  Widget _arcShelfRepositoryCard(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 20),
+      child: Card(
+        margin: EdgeInsets.zero,
+        color: cs.primaryContainer.withValues(alpha: .4),
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.extension_rounded, color: cs.primary),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      'ArcShelf Extensions',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              const Text('按需选择小说与漫画插件，独立安装和更新。添加前会显示发布者信息，由你确认。'),
+              const SizedBox(height: 8),
+              Text(
+                arcShelfPluginRepositoryInput,
+                style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12),
+              ),
+              const SizedBox(height: 18),
+              Wrap(
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  FilledButton.icon(
+                    onPressed: _busy
+                        ? null
+                        : () => _reviewAndAdd(arcShelfPluginRepositoryInput),
+                    icon: const Icon(Icons.add_rounded),
+                    label: const Text('添加 ArcShelf 仓库'),
+                  ),
+                  TextButton.icon(
+                    onPressed: _busy ? null : _openArcShelfRepository,
+                    icon: const Icon(Icons.open_in_new_rounded),
+                    label: const Text('查看 GitHub'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _remove(UserPluginRepository repo) async {
@@ -141,6 +220,9 @@ class _PluginRepositoriesPageState extends State<PluginRepositoriesPage> {
     animation: widget.store,
     builder: (context, _) {
       final repositories = widget.store.repositories;
+      final hasArcShelfRepository = repositories.any(
+        (r) => r.descriptor.url == arcShelfPluginRepositoryUrl,
+      );
       final cs = Theme.of(context).colorScheme;
       return Scaffold(
         appBar: AppBar(
@@ -182,6 +264,7 @@ class _PluginRepositoriesPageState extends State<PluginRepositoriesPage> {
                     padding: EdgeInsets.only(bottom: 20),
                     child: LinearProgressIndicator(),
                   ),
+                if (!hasArcShelfRepository) _arcShelfRepositoryCard(context),
                 if (repositories.isEmpty)
                   Container(
                     padding: const EdgeInsets.symmetric(

@@ -105,7 +105,11 @@ ArcShelf 的 **本地** 用于管理已导入或下载的图书，**书架** 保
 
 进入 **APK 仓库** 可添加 `用户名/仓库名`、GitHub 仓库 URL 或 HTTPS `repository.json` 地址。首次添加需要核对发布者指纹，之后从仓库中选择插件安装。仓库必须声明适配 `com.arcshelf.community` 的签名索引；普通 GitHub 源码仓库或 Mihon 索引不能直接作为 ArcShelf 仓库。
 
+也可以直接点击 **添加 ArcShelf 仓库**，连接 [ArcShelf Extensions](https://github.com/Jevil961/arcshelf-extensions)。核对发布者并确认后，返回 **APK 扩展** 选择安装。旧版社区客户端若提示仓库不兼容，可手动添加 `https://raw.githubusercontent.com/Jevil961/arcshelf-extensions/main/repository.community.json`。
+
 插件更新需要保持作者证书并增加版本号。仓库签名和插件作者证书分别校验。更多说明见 [APK 插件与仓库](APK-PLUGINS.md)。
+
+本地 APK 可由作者自行签名，包括使用 MT 等工具；不要求官方证书，也不强制同时启用 v1/v2/v3。签名须符合目标 Android 系统要求，并保留同一作者证书用于后续升级。
 
 ### 开始搜索与浏览
 

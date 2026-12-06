@@ -6,9 +6,13 @@ ArcShelf API 1 通过 Android Service/Binder 调用独立插件。插件作为 A
 
 用户在插件页导入 APK 后确认作者证书，再调用系统安装器。更新必须保持作者证书并增加版本号；仓库下载同时检查大小、整包哈希、APK 内描述及作者证书。系统取消卸载时，主应用会保留插件状态。
 
+作者可以使用自己的证书，也可以用 MT 等工具签名，不需要官方 ArcShelf 证书。客户端不强制 APK 同时包含 v1/v2/v3，能否安装取决于目标 Android 系统的验证要求；未签名 APK 无法由系统正常安装。插件仍需实现 API 1，普通 APK 不会因为签名而自动变成插件。对已发布插件重新签名会改变作者身份与文件散列，不能直接冒充原作者的升级包。
+
 仓库从「插件 → 插件仓库」手动添加。输入 `用户名/仓库名`、GitHub 仓库 URL 或 HTTPS `repository.json`；确认发布者指纹后订阅。仓库必须为当前宿主提供签名索引（`com.arcshelf.community`），其他宿主版本不会混用。首次安装无默认仓库或自动插件安装。
 
-本仓库不发布或推荐任何实际书源索引。仓库工具仅用于开发者自建、明确授权的插件仓库；测试使用 example.com 合成数据，发布前须完成版权与安全审核。私钥必须放在仓库外。
+仓库管理页提供 [ArcShelf Extensions](https://github.com/Jevil961/arcshelf-extensions) 的可选添加入口。它不会自动订阅、信任或安装来源；用户确认发布者后才获取插件列表。小说和漫画插件在独立仓库维护，主应用不附带来源索引。测试使用 example.com 合成数据，发布前须完成版权与安全审核，私钥必须放在仓库外。
+
+社区版使用独立的 `repository.community.json`，其中正式版索引为 `index.community.json`，调试版索引为 `index.community-debug.json`。新客户端输入该仓库的 GitHub 地址时会自动选择社区版描述；旧版社区客户端也可以直接填写 `https://raw.githubusercontent.com/Jevil961/arcshelf-extensions/main/repository.community.json`。原 `repository.json` 保留旧宿主索引，避免影响已有客户端。
 
 索引使用独立发布者 Ed25519 密钥、单调序号、到期时间和 ETag；作者证书与仓库签名分别校验。仓库撤销插件会关闭在线访问，下载文件和阅读进度保留。自行导入 APK 仍须谨慎：独立 APK 的系统权限由 Android 管理，主应用不能保证恶意插件无害。
 

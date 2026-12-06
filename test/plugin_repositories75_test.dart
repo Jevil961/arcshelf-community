@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:arcshelf/services/plugin_repository.dart';
+import 'package:arcshelf/services/arcshelf_plugin_repository.dart';
 import 'package:arcshelf/stores/plugin_repository_store.dart';
 import 'package:arcshelf/stores/apk_plugin_store.dart';
 import 'package:arcshelf/core/crawler/crawler_engine.dart';
@@ -83,12 +84,13 @@ void main() {
     int sequence, {
     List<Map<String, dynamic>>? plugins,
     int? expires,
+    String host = 'com.arcshelf.preview',
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     final data = <String, dynamic>{
       'repository_version': 1,
       'sequence': sequence,
-      'host_package': 'com.arcshelf.preview',
+      'host_package': host,
       'issued_at': now - 60,
       'expires_at': expires ?? now + 3600,
       'plugins': plugins ?? [_entry()],
@@ -118,8 +120,12 @@ void main() {
     };
     index = await signed(1);
     adapter = _Adapter(
-      (request) =>
-          _json(request.path.endsWith('repository.json') ? descriptor : index),
+      (request) => _json(
+        request.path.endsWith('repository.json') ||
+                request.path.endsWith('repository.community.json')
+            ? descriptor
+            : index,
+      ),
     );
     store = PluginRepositoryStore(dio: Dio()..httpClientAdapter = adapter);
     await store.start('com.arcshelf.preview');
@@ -133,6 +139,63 @@ void main() {
     await store.refresh();
     expect(adapter.requests, isEmpty);
   });
+  test(
+    'community and debug use their own signed index and reject host swaps',
+    () async {
+      for (final host in [
+        'com.arcshelf.community',
+        'com.arcshelf.community.debug',
+      ]) {
+        SharedPreferences.setMockInitialValues({});
+        FlutterSecureStorage.setMockInitialValues({});
+        descriptor['indexes'] = {host: 'https://example.com/index.json'};
+        index = await signed(1, host: host);
+        final target = PluginRepositoryStore(
+          dio: Dio()..httpClientAdapter = adapter,
+        );
+        await target.start(host);
+        await target.add(
+          await target.prepare('https://example.com/repository.json'),
+        );
+        expect(target.available, hasLength(1));
+        index = await signed(
+          2,
+          host: host == 'com.arcshelf.community'
+              ? 'com.arcshelf.community.debug'
+              : 'com.arcshelf.community',
+        );
+        await target.refresh();
+        expect(target.repositories.single.sequence, 1);
+        expect(target.repositories.single.error, isNotNull);
+        target.dispose();
+      }
+    },
+  );
+  test(
+    'ArcShelf shorthand resolves community descriptor without subscribing',
+    () async {
+      await store.start('com.arcshelf.community');
+      descriptor['public_key'] = 'T94yLopZOSYdwcUjrrhdUhKRkxoISV60lFf7/Hl9Kn0=';
+      descriptor['indexes'] = {
+        'com.arcshelf.community': 'https://example.com/index.json',
+      };
+      final prepared = await store.prepare(arcShelfPluginRepositoryInput);
+      expect(
+        adapter.requests.single.uri.toString(),
+        arcShelfPluginRepositoryUrl,
+      );
+      expect(prepared.fingerprint, arcShelfPluginRepositoryFingerprint);
+      expect(store.repositories, isEmpty);
+      descriptor['public_key'] = base64Encode(
+        (await key.extractPublicKey()).bytes,
+      );
+      await expectLater(
+        store.prepare(arcShelfPluginRepositoryInput),
+        throwsFormatException,
+      );
+      expect(store.repositories, isEmpty);
+    },
+  );
   test(
     'GitHub shorthand and file URLs normalize without embedding secrets',
     () {

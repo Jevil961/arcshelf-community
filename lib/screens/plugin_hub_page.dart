@@ -433,8 +433,9 @@ class _PluginHubPageState extends State<PluginHubPage> {
                             child: _LinkCard(
                               icon: Icons.inventory_2_outlined,
                               title: '插件仓库',
-                              subtitle:
-                                  '${apk.repositories.repositories.length} 个已添加',
+                              subtitle: apk.repositories.repositories.isEmpty
+                                  ? '添加 ArcShelf 仓库'
+                                  : '${apk.repositories.repositories.length} 个已添加',
                               onTap: () =>
                                   context.push('/plugins/repositories'),
                             ),

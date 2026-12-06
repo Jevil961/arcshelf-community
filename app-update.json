@@ -1,14 +1,14 @@
 {
   "payload_version": 2,
   "enabled": true,
-  "version_code": 79,
-  "version_name": "3.0.5",
+  "version_code": 80,
+  "version_name": "3.0.6",
   "force_update": false,
-  "download_url": "https://github.com/Jevil961/arcshelf-community/releases/download/v3.0.5/ArcShelf-Community-3.0.5%2B79-arm64-v8a-release.apk",
-  "changelog": "# 3.0.5+79\n\nArcShelf 社区版是一款免费的 Android 小说与漫画阅读器，支持本地阅读与用户自选插件。\n\n## 阅读与书库\n\n- 导入 TXT、文本 EPUB、CBZ、ZIP 或书籍文件夹。\n- 收藏作品、查看最近阅读，继续上次章节与页面。\n- 阅读进度保存在本机，支持离线阅读。\n- 下载支持暂停、恢复与取消，完整保存后才计为完成。\n\n## 来源自选\n\n- 首次安装不附带书源、插件或插件仓库，无需注册账号。\n- 支持添加 ArcShelf APK 插件及插件仓库，或导入网络与本地 JSON 规则。\n- 支持插件启用、停用、卸载与更新；停用或卸载插件会保留本地图书与阅读记录。\n- 插件与仓库支持作者证书、签名索引、版本和文件完整性校验。\n\n## 许可与版权\n\n本项目第一方代码采用 PolyForm Noncommercial 1.0.0，**仅限非商业使用**。商业使用须取得权利人另行授权，具体条款见项目许可证。第三方组件适用各自许可证。\n\n请支持正版，仅导入原创、已获授权或依法可使用的内容，尊重作者与其他权利人的权益。",
-  "apk_sha256": "6e413681fd910bbf30ff4404c19fffb7342f4e105d5b1fb1b86a68a073a5f9df",
-  "apk_size": 21657707,
+  "download_url": "https://github.com/Jevil961/arcshelf-community/releases/download/v3.0.6/ArcShelf-Community-3.0.6%2B80-arm64-v8a-release.apk",
+  "changelog": "# 3.0.6+80\n\n插件接入更顺手，小说与漫画来源由你选择。\n\n- 插件仓库页新增 ArcShelf Extensions 入口，核对发布者后即可添加并选择安装。\n- 修复插件仓库缺少社区版索引的问题，正式版和调试版分别验证自己的索引。\n- 输入指定仓库的 GitHub 地址时自动选择社区版描述；首次打开仍不自动订阅或安装插件。\n- 支持作者自行签名，不要求官方证书；保留系统安装确认、作者身份与插件升级连续性校验。\n\n本项目第一方代码采用 PolyForm Noncommercial 1.0.0，仅限非商业使用。请支持正版，仅导入原创、已获授权或依法可使用的内容。",
+  "apk_sha256": "954b1676a2def3e83e6f6d38737f6572c69f7a966a9e3ce63c65fc2f1924ee8f",
+  "apk_size": 21723252,
   "signature_alg": "ed25519",
   "key_id": "community-2026-12",
-  "signature": "0udIsXVXjENNCqiiBdENV0JRQ2cF+1QXcvibHJbV6ul1Z0kSf7LkueK6AC4VvEbByzX94vItaU42VL8/WU2oDw=="
+  "signature": "7k3UxnLawrHMsiArhHwVp0B6/7xEAtbHhn7mz63ZwDA4TDTCInESGJY6T34/0/cQnMRuI7m33uX8FuVTrgJ7BQ=="
 }

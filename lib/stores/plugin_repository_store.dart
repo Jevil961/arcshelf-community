@@ -7,6 +7,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/apk_plugin_manifest.dart';
+import '../services/arcshelf_plugin_repository.dart';
 import '../services/plugin_repository.dart';
 
 class PluginRepositoryStore extends ChangeNotifier {
@@ -93,7 +94,13 @@ class PluginRepositoryStore extends ChangeNotifier {
 
   /// The caller shows the publisher fingerprint before invoking add().
   Future<PluginRepositoryDescriptor> prepare(String input) async {
-    final url = PluginRepositoryDescriptor.resolveInput(input);
+    final normalizedUrl = PluginRepositoryDescriptor.resolveInput(input);
+    final url =
+        normalizedUrl == arcShelfPluginRepositoryLegacyUrl &&
+            (hostPackage == 'com.arcshelf.community' ||
+                hostPackage == 'com.arcshelf.community.debug')
+        ? arcShelfPluginRepositoryUrl
+        : normalizedUrl;
     final response = await _get(url);
     final decoded = jsonDecode(response.data!);
     if (decoded is List ||
@@ -105,6 +112,10 @@ class PluginRepositoryStore extends ChangeNotifier {
       );
     }
     final descriptor = PluginRepositoryDescriptor(url, pluginMap(decoded));
+    if (url == arcShelfPluginRepositoryUrl &&
+        descriptor.fingerprint != arcShelfPluginRepositoryFingerprint) {
+      throw const FormatException('ArcShelf 仓库发布者公钥不匹配，请稍后重试或联系维护者');
+    }
     if (!descriptor.indexes.containsKey(hostPackage)) {
       throw const FormatException('此仓库不支持当前 APP 版本');
     }
