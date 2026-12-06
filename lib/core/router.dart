@@ -14,6 +14,7 @@ import '../screens/downloads_page.dart';
 import '../screens/work_detail_screen.dart';
 import '../screens/reader_screen.dart';
 import '../screens/settings_screen.dart';
+import '../screens/app_update_page.dart';
 import '../screens/storage_management_page.dart';
 import '../screens/immersive_home.dart';
 import '../screens/plugin_discovery_page.dart';
@@ -91,6 +92,7 @@ GoRouter createAppRouter() => GoRouter(
     GoRoute(path: '/downloads', builder: (c, s) => const DownloadsPage()),
     GoRoute(path: '/storage', builder: (c, s) => const StorageManagementPage()),
     GoRoute(path: '/settings', builder: (c, s) => const SettingsScreen()),
+    GoRoute(path: '/updates', builder: (c, s) => const AppUpdatePage()),
     GoRoute(path: '/help', builder: (c, s) => const CommunityHelpPage()),
     GoRoute(
       path: '/plugins/apk',

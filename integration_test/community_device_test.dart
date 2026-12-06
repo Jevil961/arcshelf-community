@@ -1,5 +1,10 @@
 import 'dart:typed_data';
 
+import 'package:provider/provider.dart';
+import 'package:arcshelf/stores/app_update_store.dart';
+import 'package:arcshelf/screens/app_update_page.dart';
+import 'package:arcshelf/screens/community_space_page.dart';
+
 import 'package:arcshelf/models/models.dart';
 import 'package:arcshelf/services/content_cache_manager.dart';
 import 'package:arcshelf/services/local_bookshelf.dart';
@@ -149,6 +154,95 @@ void main() {
       );
       expect((await ReadingProgressCache.read(source, id))!.chapterId, '20');
       expect(find.textContaining('清理未完成'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'update reminder opt-out persists, local startup is silent and manual check stays available',
+    (tester) async {
+      final previousErrorBuilder = ErrorWidget.builder;
+      addTearDown(() => ErrorWidget.builder = previousErrorBuilder);
+      final prefs = await SharedPreferences.getInstance();
+      final previous = prefs.getBool(AppUpdateStore.reminderPreference);
+      addTearDown(() async {
+        if (previous == null) {
+          await prefs.remove(AppUpdateStore.reminderPreference);
+        } else {
+          await prefs.setBool(AppUpdateStore.reminderPreference, previous);
+        }
+      });
+      await prefs.setBool(AppUpdateStore.reminderPreference, true);
+      await app.main();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('我的').last);
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('应用更新'),
+        350,
+        scrollable: find
+            .descendant(
+              of: find.byType(CommunitySpacePage),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.tap(find.text('应用更新'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AppUpdatePage), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.byType(SwitchListTile),
+        300,
+        scrollable: find
+            .descendant(
+              of: find.byType(AppUpdatePage),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.tap(find.byType(SwitchListTile));
+      await tester.pumpAndSettle();
+      expect(prefs.getBool(AppUpdateStore.reminderPreference), false);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await app.main();
+      await tester.pumpAndSettle();
+      expect(find.text('我的书库'), findsOneWidget);
+      final store = tester.element(find.text('我的书库')).read<AppUpdateStore>();
+      await store.ready;
+      expect(store.remindersEnabled, false);
+      expect(
+        store.result,
+        isNull,
+        reason: 'disabled startup performs no update check',
+      );
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.textContaining('发现新版本'), findsNothing);
+      await tester.tap(find.text('我的').last);
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('应用更新'),
+        350,
+        scrollable: find
+            .descendant(
+              of: find.byType(CommunitySpacePage),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.tap(find.text('应用更新'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AppUpdatePage), findsOneWidget);
+      expect(
+        store.result,
+        isNotNull,
+        reason: 'manual entry checks even when reminders are disabled',
+      );
+      expect(
+        tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
+        false,
+      );
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },

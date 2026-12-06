@@ -15,6 +15,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../core/session.dart';
 import 'trusted_key_parser.dart';
+import 'github_public_file.dart';
 
 const _communityUpdateUrl = String.fromEnvironment(
   'COMMUNITY_UPDATE_URL',
@@ -352,20 +353,11 @@ class UpdateService {
           validateStatus: (s) => s != null && s >= 200 && s < 300,
         ),
       );
-      final r = await dio.get<dynamic>(base);
-      final data = r.data;
-      Map<String, dynamic>? map;
-      if (data is Map) {
-        map = Map<String, dynamic>.from(data);
-      } else if (data is String) {
-        // 少数代理把 body 当字符串
-        try {
-          final decoded = jsonDecode(data);
-          if (decoded is Map) map = Map<String, dynamic>.from(decoded);
-        } catch (_) {}
-      }
-      if (map == null) {
-        return const UpdateCheckResult(fail: UpdateCheckFailReason.badPayload);
+      Map<String, dynamic> map;
+      try {
+        map = await fetchUpdateDocument(dio, base);
+      } finally {
+        dio.close(force: true);
       }
       if (map['architectures'] is Map) {
         final selected = (map['architectures'] as Map)[abi ?? 'arm64-v8a'];
@@ -377,10 +369,8 @@ class UpdateService {
         map = Map<String, dynamic>.from(selected);
       }
       final info = AppUpdateInfo.fromJson(map);
-      if (!info.enabled || info.versionCode < 1) {
-        return const UpdateCheckResult(
-          fail: UpdateCheckFailReason.alreadyLatest,
-        );
+      if (info.versionCode < 1) {
+        return const UpdateCheckResult(fail: UpdateCheckFailReason.badPayload);
       }
       if (info.downloadUrl.isEmpty) {
         return const UpdateCheckResult(fail: UpdateCheckFailReason.noDownload);
@@ -409,7 +399,7 @@ class UpdateService {
         );
       }
 
-      if (info.versionCode <= localCode) {
+      if (!info.enabled || info.versionCode <= localCode) {
         return UpdateCheckResult(
           fail: UpdateCheckFailReason.alreadyLatest,
           rawJson: map,
@@ -424,6 +414,8 @@ class UpdateService {
         rawJson: map,
         metadataVerified: true,
       );
+    } on FormatException {
+      return const UpdateCheckResult(fail: UpdateCheckFailReason.badPayload);
     } catch (e) {
       if (kDebugMode) debugPrint('[update] check failed: $e');
       return const UpdateCheckResult(
@@ -431,6 +423,85 @@ class UpdateService {
         detail: '暂时无法连接更新服务，请检查手机网络后重试',
       );
     }
+  }
+
+  /// Both endpoints read the same repository file; neither endpoint can bypass
+  /// the Ed25519 release verification. Bounded reads reject HTML and huge bodies.
+  @visibleForTesting
+  static Future<Map<String, dynamic>> fetchUpdateDocument(
+    Dio dio,
+    String url,
+  ) async {
+    try {
+      return await _readUpdateDocument(dio, url, fallback: false);
+    } catch (error) {
+      final alternate = githubPublicFileFallback(url);
+      if (alternate == null ||
+          (error is! DioException && error is! FormatException)) {
+        rethrow;
+      }
+      return _readUpdateDocument(dio, alternate, fallback: true);
+    }
+  }
+
+  static Future<Map<String, dynamic>> _readUpdateDocument(
+    Dio dio,
+    String url, {
+    required bool fallback,
+  }) async {
+    const maxBytes = 128 * 1024;
+    var current = url;
+    for (var hop = 0; hop <= 3; hop++) {
+      if (!AppUpdateInfo._isAllowedNetworkUri(current) ||
+          (Uri.parse(url).scheme == 'https' &&
+              Uri.parse(current).scheme != 'https')) {
+        throw const FormatException('更新信息必须通过 HTTPS 读取');
+      }
+      final response = await dio.get<ResponseBody>(
+        current,
+        options: Options(
+          responseType: ResponseType.stream,
+          followRedirects: false,
+          headers: {
+            'Accept': fallback
+                ? 'application/vnd.github.raw+json'
+                : 'application/json',
+            'Cache-Control': 'no-cache',
+          },
+          validateStatus: (s) => s != null && s >= 200 && s < 400,
+        ),
+      );
+      final body = response.data;
+      if (body == null) throw const FormatException('更新信息为空');
+      if (response.statusCode != 200) {
+        await body.stream.listen(null).cancel();
+        final location = response.headers.value('location');
+        if (!const {301, 302, 303, 307, 308}.contains(response.statusCode) ||
+            location == null) {
+          throw const FormatException('更新信息响应无效');
+        }
+        current = Uri.parse(current).resolve(location).toString();
+        continue;
+      }
+      if ((int.tryParse(response.headers.value('content-length') ?? '') ?? 0) >
+          maxBytes) {
+        await body.stream.listen(null).cancel();
+        throw const FormatException('更新信息过大');
+      }
+      final bytes = BytesBuilder(copy: false);
+      await for (final chunk in body.stream) {
+        if (chunk.length > maxBytes - bytes.length) {
+          throw const FormatException('更新信息过大');
+        }
+        bytes.add(chunk);
+      }
+      final decoded = jsonDecode(utf8.decode(bytes.takeBytes()));
+      if (decoded is! Map<String, dynamic>) {
+        throw const FormatException('更新信息格式无效');
+      }
+      return decoded;
+    }
+    throw const FormatException('更新信息跳转次数过多');
   }
 
   static Future<AppUpdateInfo?> check(AppSession session) async {
@@ -637,7 +708,6 @@ class UpdateService {
   }
 
   /// 验证下载文件；任何失败都会删除文件，避免残留可被误安装的 APK。
-  @visibleForTesting
   static Future<File> verifyDownloadedApk(
     File file,
     String expectedSha256, {

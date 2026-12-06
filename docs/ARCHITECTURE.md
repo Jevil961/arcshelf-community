@@ -36,7 +36,7 @@ ArcShelf 社区版是 Android 上的 Flutter 阅读器。应用管理用户主�
 | 导入 | `LocalBookImporter`、`local_book_parser.dart` | Android 文件选择、后台解析、章节归组、完整导入 |
 | 书架与进度 | `LocalBookshelf`、`ReadingProgressCache` | 收藏、最近阅读、按来源和作品保存章节 / 页面 |
 | 下载 | `DownloadStore`、`DownloadExecutor`、`DownloadForegroundService` | 任务恢复、执行与取消、完整章节提交和前台通知 |
-| 应用更新 | `UpdateService` | 独立签名的更新描述、版本与安装包校验 |
+| 应用更新 | `AppUpdateStore`、`UpdateService`、`AppUpdatePage` | GitHub 检测合并与节流、可关闭提醒、签名校验、取消下载及系统安装 |
 
 `stores/` 负责协调状态与操作，`services/` 封装可复用的应用能力，`core/` 存放内容、规则、存储和运行时基础实现。它们按职责组织，不是要求所有代码只能沿固定层级调用的框架。
 
@@ -143,3 +143,12 @@ flowchart LR
 | 改动应用更新 | `services/update_service.dart`、`scripts/sign_update.py` 和更新验证测试 |
 
 修改核心流程时，保留阅读位置、完整章节提交、取消清理、插件撤销与更新信任的已有约束。提交前的检查命令见 [README](../README.md#提交前检查) 和 [贡献要求](../CONTRIBUTING.md)。
+
+
+### GitHub 应用更新
+
+`AppUpdateStore` 合并启动、前台恢复和手动检查的并发请求。自动检查成功间隔六小时，失败间隔十五分钟；手动检查绕过间隔。`app_update_reminders_enabled_v1` 保存用户选择，关闭时不自动联网检测、不展示提醒，但手动检查不受限制。网络失败不生成提醒或弹窗。
+
+`UpdateService` 优先读取原始 GitHub 更新文件，连接或解析失败时仅对符合规则的公开 GitHub 文件回退到同仓库、同引用、同路径的 Contents API。两条通道均限制响应为 128 KiB、最多三次 HTTPS 跳转，并使用相同的 Ed25519 信任锚。备用读取不会绕过验签，也不使用账号或令牌。
+
+`AppUpdatePage` 独立管理可取消下载；关闭页面取消未完成文件，不影响图书下载。授权安装后复用已下载文件并再次验签、验哈希；原生层核对应用包名和实际证书，再交给系统安装器。`force_update` 不限制社区版使用。

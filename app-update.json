@@ -1,14 +1,14 @@
 {
   "payload_version": 2,
   "enabled": true,
-  "version_code": 82,
-  "version_name": "3.0.8",
+  "version_code": 83,
+  "version_name": "3.0.9",
   "force_update": false,
-  "download_url": "https://github.com/Jevil961/arcshelf-community/releases/download/v3.0.8/ArcShelf-Community-3.0.8%2B82-arm64-v8a-release.apk",
-  "changelog": "# ArcShelf 社区版 3.0.8\n\n让阅读记录与存储空间都由你管理。\n\n- 阅读足迹支持单条删除和全部清空，首页继续阅读同步更新，再次阅读才重新记录。\n- 足迹删除保留收藏、离线图书及书内阅读位置，旧保存请求不会恢复已删除的足迹。\n- 新增缓存管理，可选择清理封面与浏览图片、页面与临时正文、插件市场介绍缓存，并单独清空搜索记录。\n- “我的”和设置均可进入管理页，显示缓存占用与清理结果；插件配置、作者信任及下载文件保留。\n\nAndroid 7.0 及以上，ARM64。可覆盖安装社区版，包名和签名保持不变。",
-  "apk_sha256": "b6aed451a35222c0c6e87e94c450008e60da8613df519e5f445275edfdf92fb1",
-  "apk_size": 21854576,
+  "download_url": "https://github.com/Jevil961/arcshelf-community/releases/download/v3.0.9/ArcShelf-Community-3.0.9%2B83-arm64-v8a-release.apk",
+  "changelog": "GitHub 新版本提醒，自由选择是否更新。\n\n• 连接失败时保持安静，不影响阅读。\n• 支持永久关闭自动提醒，设置里仍可手动检查。\n• 新增应用更新页，查看版本说明、大小与下载进度。\n• 支持取消下载、安装权限授权后重试。\n• 增加 GitHub 备用读取，保留更新签名与安装包校验。\n\n图书、收藏、阅读进度与已安装插件均保留。",
+  "apk_sha256": "f8ac9f213a644e9fa5d87414760368cf669cfcb67abf4c0a0b9eb008f5f012f9",
+  "apk_size": 21854685,
   "signature_alg": "ed25519",
   "key_id": "community-2026-12",
-  "signature": "BHKLaQ7oxkfdRnkm4CQddb1oq9+xgobQcCiBKuJ2MtY6kWWSM+G9K+kN2PS+7Os6ZyS19Vk+l2iLgen9E0QrCQ=="
+  "signature": "knyYI+m77AdneVlB3/PWhqjjsn3DKpAeKe2HczCVTuDWtpzPz3cHQChX51cOArtmcW80PwbsbIja+jerk25lCQ=="
 }

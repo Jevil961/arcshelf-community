@@ -9,6 +9,7 @@ import 'core/theme.dart';
 import 'core/session.dart';
 import 'core/system_ui_controller.dart';
 import 'widgets/update_banner.dart';
+import 'stores/app_update_store.dart';
 
 /// 根组件：只监听 themeMode，避免其他本地偏好变化时重建整个 MaterialApp
 class ArcShelfApp extends StatefulWidget {
@@ -115,7 +116,16 @@ class _ArcShelfAppState extends State<ArcShelfApp> {
         );
         return AnnotatedRegion<SystemUiOverlayStyle>(
           value: overlayStyle,
-          child: UpdateBanner(child: child ?? const SizedBox.shrink()),
+          child: UpdateBanner(
+            onOpen: () {
+              context.read<AppUpdateStore>().dismissNotice();
+              if (_router.routeInformationProvider.value.uri.path !=
+                  '/updates') {
+                _router.push('/updates');
+              }
+            },
+            child: child ?? const SizedBox.shrink(),
+          ),
         );
       },
     );

@@ -3,90 +3,88 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../core/session.dart';
-import '../services/update_service.dart';
+import '../stores/app_update_store.dart';
 
 class UpdateBanner extends StatefulWidget {
-  const UpdateBanner({super.key, required this.child, this.updateChecker});
+  const UpdateBanner({super.key, required this.child, required this.onOpen});
   final Widget child;
-  final Future<UpdateCheckResult> Function(AppSession)? updateChecker;
+  final VoidCallback onOpen;
+
   @override
   State<UpdateBanner> createState() => _UpdateBannerState();
 }
 
-class _UpdateBannerState extends State<UpdateBanner> {
-  AppUpdateInfo? update;
-  bool downloading = false;
-  double? progress;
+class _UpdateBannerState extends State<UpdateBanner>
+    with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) => _check());
   }
 
-  Future<void> _check() async {
-    try {
-      final result =
-          await (widget.updateChecker ?? UpdateService.checkDetailed)(
-            context.read<AppSession>(),
-          );
-      if (mounted && result.metadataVerified && result.info != null) {
-        setState(() => update = result.info);
-      }
-    } catch (_) {}
+  void _check() {
+    if (mounted) {
+      unawaited(context.read<AppUpdateStore>().check(automatic: true));
+    }
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      if (update != null)
-        SafeArea(
-          bottom: false,
-          child: Material(
-            child: ListTile(
-              title: Text('发现新版本 ${update!.versionName}'),
-              subtitle: downloading
-                  ? LinearProgressIndicator(value: progress)
-                  : const Text('更新不影响已有图书与阅读进度'),
-              trailing: IconButton(
-                tooltip: '稍后更新',
-                onPressed: downloading
-                    ? null
-                    : () => setState(() => update = null),
-                icon: const Icon(Icons.close_rounded),
-              ),
-              onTap: downloading
-                  ? null
-                  : () async {
-                      setState(() => downloading = true);
-                      try {
-                        final file = await UpdateService.downloadAndVerify(
-                          info: update!,
-                          onProgress: (received, total) {
-                            if (mounted) {
-                              setState(
-                                () => progress = total > 0
-                                    ? received / total
-                                    : null,
-                              );
-                            }
-                          },
-                        );
-                        await UpdateService.installVerifiedApk(file);
-                      } catch (_) {
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('更新未完成，请稍后重试或前往设置下载')),
-                          );
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _check();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = context.watch<AppUpdateStore>();
+    final update = store.notice;
+    return Column(
+      children: [
+        if (update != null)
+          SafeArea(
+            bottom: false,
+            child: Material(
+              color: Theme.of(context).colorScheme.surfaceContainerHigh,
+              child: ListTile(
+                leading: const Icon(Icons.system_update_rounded),
+                title: Text('发现新版本 ${update.versionName}'),
+                subtitle: const Text('来自 GitHub · 点此查看，可稍后更新'),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: '稍后更新',
+                      onPressed: store.dismissNotice,
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                    PopupMenuButton<String>(
+                      tooltip: '更新提醒选项',
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'disable', child: Text('不再提醒')),
+                      ],
+                      onSelected: (_) async {
+                        try {
+                          await store.setRemindersEnabled(false);
+                        } catch (_) {
+                          // The update page can retry saving the preference.
+                          if (mounted) widget.onOpen();
                         }
-                      } finally {
-                        if (mounted) setState(() => downloading = false);
-                      }
-                    },
+                      },
+                    ),
+                  ],
+                ),
+                onTap: widget.onOpen,
+              ),
             ),
           ),
-        ),
-      Expanded(child: widget.child),
-    ],
-  );
+        Expanded(child: widget.child),
+      ],
+    );
+  }
 }

@@ -15,3 +15,5 @@ Windows 上设置 `JAVA_HOME`、`ANDROID_HOME`，安装 Flutter、Python 3.11+ �
 每次发行同时增加 `pubspec.yaml` 的版本名称与构建号。发布新 GitHub Release，上传不可变 APK 和校验记录，完整下载公网 HTTPS 资源并比对哈希/证书。`app-update.json` 使用 `ARCSHELF-UPDATE-V2\0` 长度前缀规范的 Ed25519 签名（实现见 `AppUpdateInfo.canonicalPayload`）；每项包括版本、URL、大小、哈希和更新说明。无签名、错误密钥或被篡改的元数据不提供自动更新。已验证更新仍可稍后安装，不阻断本地阅读或插件使用。
 
 更新私钥与 APK 证书分开保管。更新公钥轮换须先用旧密钥发行携带新公钥的桥接版本。GitHub Actions 只运行检查和调试构建，不接收正式签名私钥，不自动安装或发布 APK。
+
+官方客户端自动更新仅跟随已签名的 `app-update.json`，不根据未签名的 Release 标题推断安装包。发布正式 Release 并完成公网整包回读后，再推进主分支的更新文件；测试版和源码附件不会被当成应用更新。用户可长期关闭自动检查，手动检查和本地阅读保持可用。

@@ -9,7 +9,6 @@ import '../core/performance_tier.dart';
 import '../core/session.dart';
 import '../models/content.dart';
 import '../core/storage/offline_store.dart';
-import '../services/update_service.dart';
 import '../widgets/studio_ui.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -64,85 +63,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
-  }
-
-  /// Optional signed community updates.
-  Future<void> _checkUpdateManually() async {
-    final session = context.read<AppSession>();
-    BuildContext? loadingContext;
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) {
-        loadingContext = ctx;
-        return const PopScope(
-          canPop: false,
-          child: Center(
-            child: Card(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    CircularProgressIndicator(),
-                    SizedBox(height: 12),
-                    Text('正在检查更新…'),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-    final result = await UpdateService.checkDetailed(session);
-    if (!mounted) return;
-    final dialogContext = loadingContext;
-    if (dialogContext != null && dialogContext.mounted) {
-      Navigator.of(dialogContext).pop();
-    }
-
-    final messenger = ScaffoldMessenger.of(context);
-    if (result.info == null) {
-      final msg = switch (result.fail) {
-        UpdateCheckFailReason.alreadyLatest => '已是最新版本（$_versionLabel）',
-        UpdateCheckFailReason.network => '网络失败：${result.detail}',
-        UpdateCheckFailReason.badSignature => '版本签名无效（密钥不一致或被劫持）',
-        UpdateCheckFailReason.untrustedCert => '安装包签名不受信任',
-        UpdateCheckFailReason.certUnavailable => '无法读取签名证书，已跳过',
-        UpdateCheckFailReason.noDownload => '服务器未配置下载地址',
-        UpdateCheckFailReason.badPayload => '服务器版本数据异常',
-        UpdateCheckFailReason.none => '暂无可用更新',
-      };
-      messenger.showSnackBar(SnackBar(content: Text(msg)));
-      return;
-    }
-
-    final info = result.info!;
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text('发现新版本 ${info.versionName}'),
-        content: SingleChildScrollView(
-          child: Text(
-            info.changelog.isEmpty ? '新版本已通过签名验证，可前往下载。' : info.changelog,
-            style: const TextStyle(height: 1.6, fontSize: 15),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('稍后'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              await UpdateService.openDownload(info.downloadUrl);
-            },
-            child: const Text('下载更新'),
-          ),
-        ],
-      ),
-    );
   }
 
   List<SourceInfo> get _comicSources =>
@@ -412,11 +332,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
               leading: const Icon(Icons.system_update_outlined),
               title: const Text('检查更新'),
               subtitle: const Text(
-                '查看新版本与更新说明',
+                'GitHub 新版本与提醒设置',
                 style: TextStyle(fontSize: 12),
               ),
               trailing: const Icon(Icons.chevron_right, size: 20),
-              onTap: _checkUpdateManually,
+              onTap: () => context.push('/updates'),
             ),
           ]),
           const SizedBox(height: 24),

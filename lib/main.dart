@@ -9,6 +9,8 @@ import 'app.dart';
 import 'core/session.dart';
 import 'core/storage/offline_store.dart';
 import 'core/system_ui_controller.dart';
+import 'stores/app_update_store.dart';
+import 'services/update_service.dart';
 import 'stores/bookshelf_store.dart';
 import 'stores/content_store.dart';
 import 'stores/download_store.dart';
@@ -44,6 +46,11 @@ Future<void> main() async {
     MultiProvider(
       providers: [
         ChangeNotifierProvider.value(value: session),
+        ChangeNotifierProvider(
+          create: (_) => AppUpdateStore(
+            checker: () => UpdateService.checkDetailed(session),
+          ),
+        ),
         ChangeNotifierProvider(
           create: (context) {
             final store = ContentStore(session: session);

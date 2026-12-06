@@ -110,6 +110,13 @@ class CommunitySpacePage extends StatelessWidget {
                 children: [
                   _row(
                     context,
+                    Icons.system_update_rounded,
+                    '应用更新',
+                    '检查 GitHub 新版本与提醒设置',
+                    () => context.push('/updates'),
+                  ),
+                  _row(
+                    context,
                     Icons.help_outline_rounded,
                     '使用说明',
                     '本地导入、插件兼容与使用规范',

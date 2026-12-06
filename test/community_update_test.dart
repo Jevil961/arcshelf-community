@@ -1,6 +1,7 @@
 import 'dart:convert';
 
-import 'package:arcshelf/core/session.dart';
+import 'package:arcshelf/stores/app_update_store.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:arcshelf/services/update_service.dart';
 import 'package:arcshelf/widgets/update_banner.dart';
 import 'package:cryptography/cryptography.dart';
@@ -77,24 +78,27 @@ void main() {
   testWidgets('even a higher signed release never blocks local reading', (
     tester,
   ) async {
+    SharedPreferences.setMockInitialValues({});
+    final store = AppUpdateStore(
+      checker: () async => const UpdateCheckResult(
+        metadataVerified: true,
+        info: AppUpdateInfo(
+          enabled: true,
+          versionName: '3.0.1',
+          versionCode: 75,
+          forceUpdate: true,
+          downloadUrl: 'https://example.com/app.apk',
+        ),
+      ),
+    );
+    addTearDown(store.dispose);
+    await store.ready;
     await tester.pumpWidget(
       ChangeNotifierProvider.value(
-        value: AppSession(),
+        value: store,
         child: MaterialApp(
           home: Scaffold(
-            body: UpdateBanner(
-              updateChecker: (_) async => const UpdateCheckResult(
-                metadataVerified: true,
-                info: AppUpdateInfo(
-                  enabled: true,
-                  versionName: '3.0.1',
-                  versionCode: 75,
-                  forceUpdate: true,
-                  downloadUrl: 'https://example.com/app.apk',
-                ),
-              ),
-              child: const Text('本地图书'),
-            ),
+            body: UpdateBanner(onOpen: () {}, child: const Text('本地图书')),
           ),
         ),
       ),
