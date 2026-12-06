@@ -1,7 +1,7 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 
 import '../core/crawler/crawler_engine.dart';
@@ -14,8 +14,6 @@ class ContentCacheManager extends CacheManager with ImageCacheManager {
     : super(
         Config('libCachedImageData', fileService: TrustedContentFileService()),
       );
-  @visibleForTesting
-  ContentCacheManager.forTesting(super.config);
   static final instance = ContentCacheManager._();
 
   Future<({int bytes, int files})> usage() async {

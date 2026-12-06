@@ -2,7 +2,7 @@
 
 ArcShelf API 1 通过 Android Service/Binder 调用独立插件。插件作为 Android APK 安装，主应用不加载外部 dex 或动态原生库。接口涵盖描述、搜索、发现、详情、目录与章节；作品和章节 ID 在插件命名空间内保存。
 
-本仓库的 [plugins/sdk](../plugins/sdk) 是主应用编译所用的 API；仓库生成与校验工具位于 `scripts/plugin_repository_tool.py`。这里不附带任何实际站点插件或来源合集。默认 SDK 不强制要求官方 ArcShelf 证书；开发者可以选择自己信任的宿主策略。
+本仓库的 [plugins/sdk](../plugins/sdk) 是主应用编译所用的 API；插件开发与仓库发布工具见 [ArcShelf Extensions](https://github.com/Jevil961/arcshelf-extensions)。这里不附带任何实际站点插件或来源合集。默认 SDK 不强制要求官方 ArcShelf 证书；开发者可以选择自己信任的宿主策略。
 
 用户在插件页导入 APK 后确认作者证书，再调用系统安装器。更新必须保持作者证书并增加版本号；仓库下载同时检查大小、整包哈希、APK 内描述及作者证书。系统取消卸载时，主应用会保留插件状态。
 
@@ -10,7 +10,7 @@ ArcShelf API 1 通过 Android Service/Binder 调用独立插件。插件作为 A
 
 仓库从「插件 → 插件仓库」手动添加。输入 `用户名/仓库名`、GitHub 仓库 URL 或 HTTPS `repository.json`；确认发布者指纹后订阅。仓库必须为当前宿主提供签名索引（`com.arcshelf.community`），其他宿主版本不会混用。首次安装无默认仓库或自动插件安装。
 
-仓库管理页提供 [ArcShelf Extensions](https://github.com/Jevil961/arcshelf-extensions) 的可选添加入口。它不会自动订阅、信任或安装来源；用户确认发布者后才获取插件列表。小说和漫画插件在独立仓库维护，主应用不附带来源索引。测试使用 example.com 合成数据，作者应确认代码、内容来源与授权情况，私钥必须放在仓库外。
+仓库管理页提供 [ArcShelf Extensions](https://github.com/Jevil961/arcshelf-extensions) 的可选添加入口。它不会自动订阅、信任或安装来源；用户确认发布者后才获取插件列表。小说和漫画插件在独立仓库维护，主应用不附带来源索引。作者应确认代码、内容来源与授权情况，私钥必须放在仓库外。
 
 社区版使用独立的 `repository.community.json`，其中正式版索引为 `index.community.json`，调试版索引为 `index.community-debug.json`。新客户端输入该仓库的 GitHub 地址时会自动选择社区版描述；旧版社区客户端也可以直接填写 `https://raw.githubusercontent.com/Jevil961/arcshelf-extensions/main/repository.community.json`。原 `repository.json` 保留旧宿主索引，避免影响已有客户端。
 

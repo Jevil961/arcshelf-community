@@ -138,8 +138,7 @@ flowchart TD
 | [`lib/models/`](lib/models)、[`lib/widgets/`](lib/widgets) | 作品与章节模型、搜索分组、通用界面和动效 |
 | [`android/app/src/main/`](android/app/src/main) | 文件选择、插件通信、脚本隔离、安装校验与下载前台服务 |
 | [`plugins/sdk/`](plugins/sdk) | ArcShelf API 1 的 Android 插件 SDK |
-| [`test/`](test)、[`integration_test/`](integration_test) | Flutter 回归测试与 Android 设备集成测试 |
-| [`scripts/`](scripts)、[`.github/workflows/`](.github/workflows) | 公开边界检查、签名构建、仓库工具和 CI |
+| [`scripts/`](scripts) | 正式签名构建、安装包检查与应用更新签名 |
 
 阅读位置先保存到本机，章节切换与离开阅读页会提交当前位置。导入和下载使用暂存与完整性检查，避免把半章当作完成内容。插件停用、规则更新或撤销会使旧在线请求失效，已保存的离线内容独立保留。
 
@@ -149,14 +148,14 @@ flowchart TD
 
 ### 环境准备
 
-以下版本与仓库配置及 CI 对齐：
+以下版本与仓库构建配置对齐：
 
 | 工具 | 版本 / 要求 |
 | --- | --- |
 | Flutter / Dart | Flutter 3.47.2，随附 Dart 3.13.2 |
 | Java | JDK 21 |
 | Android SDK | Platform 36、Build Tools 36.0.0、Platform Tools |
-| Python | 3.13，用于仓库检查与签名工具 |
+| Python | 3.13，用于正式构建与更新签名工具 |
 | 调试设备 | Android 真机或模拟器；先确认 `flutter doctor -v` 检查通过 |
 
 仓库根目录就是 Flutter 工程，无需启动服务器、Docker 或手工建立数据库。
@@ -175,30 +174,16 @@ flutter run
 
 连接多个设备时，用 `flutter run -d <设备ID>` 选择目标。调试包使用 `com.arcshelf.community.debug`，可与正式版并存，数据各自独立。
 
-### 提交前检查
-
-在工程根目录执行：
+### 编译与运行
 
 ```sh
-python -m pip install -r requirements-tools.txt
-python -m compileall -q scripts
-python scripts/check_community_boundaries.py
-python scripts/check_public_repository.py --history
-python -m unittest discover -s scripts/tests -q
-flutter test
 flutter analyze --fatal-infos
 flutter build apk --debug --target-platform android-x64
 ```
 
-最后一项与 CI 的 x86_64 模拟器构建一致。Android 原生与 SDK 单元测试在 `android` 目录执行：
+真机为 ARM64 时，可将目标平台改为 `android-arm64`。正式发行使用 `scripts/build_android_release.ps1`；自行发行应配置独立的应用身份、签名和更新通道，详见 [构建、签名与发布](docs/BUILDING.md)。
 
-```powershell
-cd android
-.\gradlew.bat :app:testDebugUnitTest :source-plugin-sdk:testDebugUnitTest
-cd ..
-```
-
-Linux / macOS 使用 `./gradlew`。设备集成测试和正式签名构建见 [构建、签名与发布](docs/BUILDING.md)。正式发行使用 `scripts/build_android_release.ps1`；自行发行应配置独立的应用身份、签名和更新通道。
+公开目录仅保留应用源码、运行资源、构建配置与工具、使用开发文档和许可声明。
 
 ## 文档导航
 
@@ -208,7 +193,7 @@ Linux / macOS 使用 `./gradlew`。设备集成测试和正式签名构建见 [�
 | [架构说明](docs/ARCHITECTURE.md) | 启动流程、模块关系、数据存储、插件通信与阅读/下载流程 |
 | [JSON 插件规范](docs/JSON-PLUGINS.md) | 格式示例、规则语法、分页与兼容限制 |
 | [APK 插件与仓库](docs/APK-PLUGINS.md) | API 1、作者证书、仓库索引、发布与撤销 |
-| [构建、签名与发布](docs/BUILDING.md) | 本机构建、设备测试、正式签名与应用更新验证 |
+| [构建、签名与发布](docs/BUILDING.md) | 本机构建、正式签名与应用更新验证 |
 | [使用规范与隐私](docs/USAGE.md) | 本地数据、网络访问和内容使用规范 |
 | [贡献要求](CONTRIBUTING.md) / [安全反馈](SECURITY.md) | 提交范围、质量检查和漏洞反馈方式 |
 
@@ -224,7 +209,7 @@ Linux / macOS 使用 `./gradlew`。设备集成测试和正式签名构建见 [�
 
 ## 参与项目
 
-欢迎改进阅读体验、本地格式解析、通用插件接口、测试和文档。先阅读 [贡献要求](CONTRIBUTING.md)，通过 [Issues](https://github.com/Jevil961/arcshelf-community/issues) 提供复现步骤、应用版本和脱敏的最小示例，再提交相关 PR。
+欢迎改进阅读体验、本地格式解析、通用插件接口和文档。先阅读 [贡献要求](CONTRIBUTING.md)，通过 [Issues](https://github.com/Jevil961/arcshelf-community/issues) 提供复现步骤、应用版本和脱敏的最小示例，再提交相关 PR。
 
 请勿提交实际书源合集、作品正文、账户凭据、个人数据库或构建产物。涉及隐私泄露、脚本越权或更新验证的问题，请使用 [安全反馈渠道](SECURITY.md)。
 

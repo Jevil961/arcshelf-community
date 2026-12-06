@@ -23,7 +23,7 @@ import '../widgets/studio_ui.dart';
 /// Returns a safe persisted-page target once the current content has a known
 /// page count. A null result means that layout/controller attachment is not
 /// ready yet and the caller must defer consuming the saved position.
-@visibleForTesting
+
 int? readerResumeTargetPage({
   required int savedPage,
   required bool novelMode,
@@ -37,7 +37,6 @@ int? readerResumeTargetPage({
 
 enum ReaderScrollBoundaryAction { none, previous, next }
 
-@visibleForTesting
 ReaderScrollBoundaryAction readerScrollBoundaryAction({
   required double extentBefore,
   required double extentAfter,

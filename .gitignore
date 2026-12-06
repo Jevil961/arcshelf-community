@@ -67,3 +67,20 @@ Thumbs.db
 
 # Workstation maintenance records stay outside public source
 /docs/PUBLICATION-AUDIT.md
+
+# Private verification and maintenance files
+/test/
+/integration_test/
+/android/app/src/test/
+/android/app/src/androidTest/
+/plugins/sdk/src/test/
+/plugins/sdk/src/androidTest/
+/scripts/tests/
+/.github/
+/AGENTS.md
+/analysis_options.yaml
+/docs/releases/
+/scripts/check_public_repository.py
+/scripts/check_community_boundaries.py
+/scripts/plugin_repository_tool.py
+/scripts/repository_validation.py

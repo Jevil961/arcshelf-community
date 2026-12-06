@@ -427,7 +427,7 @@ class UpdateService {
 
   /// Both endpoints read the same repository file; neither endpoint can bypass
   /// the Ed25519 release verification. Bounded reads reject HTML and huge bodies.
-  @visibleForTesting
+
   static Future<Map<String, dynamic>> fetchUpdateDocument(
     Dio dio,
     String url,
@@ -596,7 +596,7 @@ class UpdateService {
 
   /// A signed APK hash remains authoritative across mirrors. Redirects may
   /// change hosts, but cannot downgrade TLS or carry any account credential.
-  @visibleForTesting
+
   static Future<Response<ResponseBody>> openSecureApkResponse(
     Dio dio,
     String url, {
@@ -633,7 +633,7 @@ class UpdateService {
 
   /// Check before each disk write, with one chunk in flight. A signed positive
   /// size is exact; older size=0 metadata still has the absolute native limit.
-  @visibleForTesting
+
   static Future<File> writeBoundedApkResponse({
     required File file,
     required Stream<List<int>> stream,
@@ -694,7 +694,7 @@ class UpdateService {
   });
 
   /// 网络取消、下载异常和验包异常统一清理目标文件。
-  @visibleForTesting
+
   static Future<T> deleteIncompleteApkOnFailure<T>(
     File file,
     Future<T> Function() operation,

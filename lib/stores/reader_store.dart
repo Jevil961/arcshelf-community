@@ -765,13 +765,6 @@ class ReaderStore extends ChangeNotifier {
     return _localProgressChain;
   }
 
-  @visibleForTesting
-  Future<void> activateProgressForTest(
-    String source,
-    String workId,
-    String chapterId,
-  ) => _activateProgress(source, workId, chapterId);
-
   Future<void> flushProgress() async {
     _progressDebounce?.cancel();
     _progressDebounce = null;
@@ -1159,23 +1152,6 @@ class ReaderStore extends ChangeNotifier {
     });
     _continuousProgressChain = operation;
     return operation;
-  }
-
-  @visibleForTesting
-  void seedChapterContextForTest({
-    required Work work,
-    required ChapterPayload payload,
-    int currentIndex = 0,
-    ReaderSettings settings = const ReaderSettings(),
-  }) {
-    _work = work;
-    _payload = payload;
-    _currentIndex = currentIndex;
-    _novelMode = payload.contentType == ContentType.novel;
-    _settings = settings;
-    _loading = false;
-    _chapterTransitioning = false;
-    _refreshContinuousRoot();
   }
 
   void setPage(int p) {

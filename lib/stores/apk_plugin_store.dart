@@ -18,14 +18,6 @@ import 'plugin_repository_store.dart';
 
 class ApkPluginStore extends ChangeNotifier with WidgetsBindingObserver {
   ApkPluginStore._() : repositories = PluginRepositoryStore();
-  @visibleForTesting
-  ApkPluginStore.forTesting({
-    required this.hostPackage,
-    this.clientBuild = 999,
-    PluginRepositoryStore? repositoryStore,
-  }) : repositories = repositoryStore ?? PluginRepositoryStore(),
-       _testPlatform = true;
-  bool _testPlatform = false;
   static final instance = ApkPluginStore._();
   final PluginRepositoryStore repositories;
   static const _channel = MethodChannel('arcshelf/source_plugins');
@@ -47,8 +39,7 @@ class ApkPluginStore extends ChangeNotifier with WidgetsBindingObserver {
   Future<void>? _starting;
   Future<void> _scanQueue = Future.value();
   bool get supported =>
-      _testPlatform ||
-      (!kIsWeb && defaultTargetPlatform == TargetPlatform.android);
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
   bool enabled(String package) => !_disabled.contains(package);
   List<MarketApkPlugin> get available => repositories.available;
   MarketApkPlugin? entry(String package) {

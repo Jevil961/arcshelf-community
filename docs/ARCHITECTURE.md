@@ -135,14 +135,14 @@ flowchart LR
 | --- | --- |
 | 修改首页、导航或外观 | `screens/main_shell.dart`、`core/router.dart`、`widgets/`、`core/theme.dart` |
 | 调整搜索或来源选择 | `stores/content_store.dart`、`models/search_result.dart` |
-| 增加本地文件解析能力 | `services/local_book_parser.dart`、`local_book_importer.dart`、`test/` 中对应导入测试 |
-| 改进通用 JSON 规则 | `core/rules/`、`stores/json_plugin_store.dart` 和 JSON 规则测试 |
+| 增加本地文件解析能力 | `services/local_book_parser.dart`、`local_book_importer.dart` |
+| 改进通用 JSON 规则 | `core/rules/`、`stores/json_plugin_store.dart` |
 | 编写独立 APK 插件 | `plugins/sdk/`、`AndroidPluginProvider` 及 [APK 文档](APK-PLUGINS.md) |
-| 改动阅读进度或跨章衔接 | `stores/reader_store.dart`、`screens/reader_screen.dart`、相关回归测试 |
+| 改动阅读进度或跨章衔接 | `stores/reader_store.dart`、`screens/reader_screen.dart` |
 | 改动下载或离线删除 | `stores/download_store.dart`、`core/downloader/`、`core/storage/`、Android 下载服务 |
-| 改动应用更新 | `services/update_service.dart`、`scripts/sign_update.py` 和更新验证测试 |
+| 改动应用更新 | `services/update_service.dart`、`scripts/sign_update.py` |
 
-修改核心流程时，保留阅读位置、完整章节提交、取消清理、插件撤销与更新信任的已有约束。提交前的检查命令见 [README](../README.md#提交前检查) 和 [贡献要求](../CONTRIBUTING.md)。
+修改核心流程时，保留阅读位置、完整章节提交、取消清理、插件撤销与更新信任的已有约束。提交前的检查命令见 [README](../README.md#编译与运行) 和 [贡献要求](../CONTRIBUTING.md)。
 
 
 ### GitHub 应用更新

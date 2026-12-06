@@ -46,10 +46,6 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Flutter release build failed.' }
     } finally { Pop-Location }
     $pythonCommand = if ($env:ARCSHELF_BUILD_PYTHON) {$env:ARCSHELF_BUILD_PYTHON} else {'python'}
-    & $pythonCommand (Join-Path $PSScriptRoot 'check_community_boundaries.py')
-    if ($LASTEXITCODE -ne 0) { throw 'Community source boundary verification failed.' }
-    & $pythonCommand (Join-Path $PSScriptRoot 'check_public_repository.py') --history
-    if ($LASTEXITCODE -ne 0) { throw 'Public source audit failed.' }
     $intermediate = Join-Path $root 'build\app\outputs\flutter-apk\app-release.apk'
     $checks = @()
     foreach ($range in @(@(24,27), @(28,32), @(33,36))) {

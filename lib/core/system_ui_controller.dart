@@ -116,18 +116,4 @@ class AppSystemUiController {
       }
     });
   }
-
-  @visibleForTesting
-  static Future<void> debugDrain() async {
-    await Future.wait([_uiQueue, _orientationQueue]);
-  }
-
-  @visibleForTesting
-  static void debugReset() {
-    _mainUiRetry?.cancel();
-    _mainUiRetry = null;
-    _uiRevision++;
-    _orientationRevision++;
-    _readerActive = false;
-  }
 }
