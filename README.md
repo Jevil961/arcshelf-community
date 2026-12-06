@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="88" height="88" alt="ArcShelf 图标" />
+  <img src="docs/assets/arcshelf-icon.svg" width="88" height="88" alt="ArcShelf 图标" />
   <h1>ArcShelf 社区版</h1>
   <p>从本地书库开始，阅读由你选择</p>
   <p>Android 小说与漫画阅读器 · 本地优先 · APK / JSON 插件 · 免费非商用</p>

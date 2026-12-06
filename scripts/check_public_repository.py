@@ -61,9 +61,14 @@ def path_issues(name: str, data: bytes) -> list[str]:
         errors.append('private-configuration')
     png = (name.startswith('android/app/src/main/res/mipmap-') and lowered == 'ic_launcher.png') or name == 'test/fixtures/plugin_icon.png'
     jar = name == 'android/gradle/wrapper/gradle-wrapper.jar'
+    project_icon = name == 'docs/assets/arcshelf-icon.svg'
     if png:
         if not data.startswith(b'\x89PNG\r\n\x1a\n') or len(data) > 1024 * 1024:
             errors.append('invalid-image-asset')
+    elif project_icon:
+        # Only this reviewed vector is allowed; this is not general SVG permission.
+        if hashlib.sha256(data).hexdigest() != '9bb1fd0b127d9d8e418719ea91cfd6388b25581b2a878a2b6c23fcc332d22bd9':
+            errors.append('invalid-project-icon')
     elif jar:
         if hashlib.sha256(data).hexdigest() != 'b3a875ddc1f044746e1b1a55f645584505f4a10438c1afea9f15e92a7c42ec13':
             errors.append('invalid-gradle-wrapper')

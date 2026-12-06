@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108" role="img" aria-label="ArcShelf">
+  <title>ArcShelf</title>
+  <path fill="#11151D" d="M24,0 L84,0 Q108,0 108,24 L108,84 Q108,108 84,108 L24,108 Q0,108 0,84 L0,24 Q0,0 24,0 Z" />
+  <path fill="none" stroke="#7FA6E0" stroke-width="3" stroke-linecap="round" d="M32,32 C43,22 64,22 76,33" />
+  <path fill="#B3CEFA" d="M30,41 C40,36 47,37 54,42 L54,74 C47,68 39,67 30,70 Z" />
+  <path fill="#EEF3FF" d="M54,42 C61,37 68,36 78,41 L78,70 C68,67 61,68 54,74 Z" />
+  <path fill="none" stroke="#11151D" stroke-width="2.5" d="M54,43 L54,72" />
+  <path fill="#D5E3FF" d="M78,24 L80,29 L85,31 L80,33 L78,38 L76,33 L71,31 L76,29 Z" />
+</svg>
