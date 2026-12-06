@@ -44,8 +44,12 @@ cd android
 
 正式发行使用 `scripts/build_android_release.ps1`。证书、私钥、个人 Cookie、用户文件和私有服务端代码不进入本仓库。
 
-本仓库当前发布的第一方代码采用 [PolyForm Noncommercial 1.0.0](LICENSE)，**禁止商用**。源码公开不等于允许商业使用；旧版本已授予的 MIT 权利和第三方原许可不被追溯撤销，详见 [COPYRIGHT.md](COPYRIGHT.md)。第三方依赖仍适用各自许可，见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。接口格式参考 [阅读规则文档](https://github.com/LegadoTeam/legado/blob/master/app/src/main/assets/web/help/md/ruleHelp.md)，实现独立编写；不附带第三方作品或来源集合。
+接口格式参考 [阅读规则文档](https://github.com/LegadoTeam/legado/blob/master/app/src/main/assets/web/help/md/ruleHelp.md)，实现独立编写。
 
-公开范围、实际删除清单和检查边界见 [公开代码审查](docs/PUBLICATION-AUDIT.md)。
+## 许可与版权
 
-本仓库于 2026-12-06 重建，只发布当前审查后的源码与最新正式安装包。旧 Git 历史及发行附件已在维护者本机备份；重建不撤销此前已授予的 MIT 权利。
+本项目第一方代码采用 [PolyForm Noncommercial 1.0.0](LICENSE)，**仅限非商业使用**。商业使用须取得权利人另行授权，具体条款见许可证。
+
+第三方组件适用各自许可证，见 [第三方许可声明](THIRD_PARTY_NOTICES.md)。
+
+ArcShelf 不提供小说、漫画正文或书源合集。请仅导入原创、已获授权或依法可使用的内容，尊重作者与其他权利人的权益。详细使用规范见 [版权说明](COPYRIGHT.md)。
