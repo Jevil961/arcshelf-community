@@ -1,3 +1,10 @@
+import 'dart:typed_data';
+
+import 'package:arcshelf/models/models.dart';
+import 'package:arcshelf/services/content_cache_manager.dart';
+import 'package:arcshelf/services/local_bookshelf.dart';
+import 'package:arcshelf/services/reading_progress_cache.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:arcshelf/core/rules/rule_evaluator.dart';
 import 'package:arcshelf/core/rules/rule_script.dart';
 import 'package:arcshelf/main.dart' as app;
@@ -72,6 +79,76 @@ void main() {
         throwsA(anything),
       );
       expect(await RuleScript.evaluate("'仍可阅读'", ''), '仍可阅读');
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+  testWidgets(
+    'history deletion and cache cleanup use real Android storage and preserve reading position',
+    (tester) async {
+      const source = 'local', id = 'cleanup-integration-fixture-86';
+      final row = {'source': source, 'work_id': id, 'title': '足迹清理测试'};
+      await LocalBookshelf.save(row);
+      await LocalBookshelf.save(row, recent: true);
+      await ReadingProgressCache.write(
+        ReadingProgress(
+          source: source,
+          workId: id,
+          chapterId: '20',
+          pageIndex: 2,
+          updatedAt: DateTime.now(),
+        ),
+      );
+      addTearDown(() async {
+        await LocalBookshelf.remove(source, id);
+        await LocalBookshelf.removeRecent(source, id);
+        await (await SharedPreferences.getInstance()).remove(
+          ReadingProgressCache.storageKey(source, id),
+        );
+      });
+      await app.main();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('书架').last);
+      await tester.pumpAndSettle();
+      expect(find.text('足迹清理测试'), findsOneWidget);
+      await tester.tap(find.byTooltip('删除阅读足迹').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(find.text('足迹清理测试'), findsOneWidget);
+      await tester.tap(find.byTooltip('删除阅读足迹').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('删除'));
+      await tester.pumpAndSettle();
+      expect(
+        (await LocalBookshelf.list(recent: true)).any((b) => b.workId == id),
+        isFalse,
+      );
+      expect((await LocalBookshelf.list()).any((b) => b.workId == id), isTrue);
+      expect((await ReadingProgressCache.read(source, id))!.pageIndex, 2);
+      const imageUrl = 'https://cache-cleanup.example.com/fixture.png';
+      await ContentCacheManager.instance.putFile(
+        imageUrl,
+        Uint8List.fromList([1, 2, 3]),
+      );
+      await tester.tap(find.text('我的').last);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('缓存管理'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('缓存管理'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('清理所选缓存'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('清理所选缓存'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('清理'));
+      await tester.pumpAndSettle();
+      expect(
+        await ContentCacheManager.instance.getFileFromCache(imageUrl),
+        isNull,
+      );
+      expect((await ReadingProgressCache.read(source, id))!.chapterId, '20');
+      expect(find.textContaining('清理未完成'), findsNothing);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },

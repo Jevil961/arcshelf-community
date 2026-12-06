@@ -17,6 +17,24 @@ class ContentCacheManager extends CacheManager with ImageCacheManager {
   @visibleForTesting
   ContentCacheManager.forTesting(super.config);
   static final instance = ContentCacheManager._();
+
+  Future<({int bytes, int files})> usage() async {
+    await config.repo.open();
+    try {
+      final entries = await config.repo.getAllObjects();
+      var bytes = 0, files = 0;
+      for (final entry in entries) {
+        final file = await config.fileSystem.createFile(entry.relativePath);
+        if (await file.exists()) {
+          bytes += await file.length();
+          files++;
+        }
+      }
+      return (bytes: bytes, files: files);
+    } finally {
+      await config.repo.close();
+    }
+  }
 }
 
 class TrustedContentFileService extends FileService {

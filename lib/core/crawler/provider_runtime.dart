@@ -68,6 +68,14 @@ class ManagedProvider extends BaseProvider {
   final stats = ProviderRuntimeStats();
   static final _cache = _ChapterCache();
   static final changes = ValueNotifier<int>(0);
+  static int _cacheEpoch = 0;
+  static void clearBrowsingCache() {
+    _cacheEpoch++;
+    _cache.entries.clear();
+    _cache.chars = 0;
+    _notify();
+  }
+
   static bool _notificationQueued = false;
 
   static void _notify() {
@@ -185,6 +193,7 @@ class ManagedProvider extends BaseProvider {
       _notify();
       return cached;
     }
+    final epoch = _cacheEpoch;
     final data = await _run('chapter:$chapterId', () async {
       final value = await delegate.getChapter(chapterId);
       _guard();
@@ -214,7 +223,7 @@ class ManagedProvider extends BaseProvider {
           throw const FormatException('漫画正文页数不完整');
         }
       }
-      _cache.put((_owner, chapterId), value, _now());
+      if (epoch == _cacheEpoch) _cache.put((_owner, chapterId), value, _now());
       return value;
     });
     return _copy(data);

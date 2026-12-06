@@ -5,12 +5,43 @@ import '../services/local_bookshelf.dart';
 
 /// 书架 / 收藏 / 最近阅读 状态
 class BookshelfStore extends ChangeNotifier {
-  BookshelfStore();
+  BookshelfStore() {
+    LocalBookshelf.removals.addListener(_footprintsRemoved);
+  }
+  int _recentMutation = 0;
+  bool _historyBusy = false;
+  bool get historyBusy => _historyBusy;
+  void _footprintsRemoved() {
+    final change = LocalBookshelf.removals.value;
+    if (change == null) return;
+    _recentMutation++;
+    _recent = _recent
+        .where((b) => !change.matches(b.source, b.workId))
+        .toList(growable: false);
+    notifyListeners();
+  }
+
+  Future<void> removeRecent(String source, String workId) =>
+      _historyAction(() => LocalBookshelf.removeRecent(source, workId));
+  Future<void> clearRecent() => _historyAction(LocalBookshelf.clearRecent);
+  Future<void> _historyAction(Future<void> Function() action) async {
+    if (_historyBusy) return;
+    _historyBusy = true;
+    notifyListeners();
+    try {
+      await action();
+    } finally {
+      _historyBusy = false;
+      if (_lifecycleEpoch == 0) notifyListeners();
+    }
+  }
+
   int _generation = 0;
   int _lifecycleEpoch = 0;
   int _mutationRevision = 0;
   @override
   void dispose() {
+    LocalBookshelf.removals.removeListener(_footprintsRemoved);
     _generation++;
     _lifecycleEpoch++;
     super.dispose();
@@ -37,6 +68,7 @@ class BookshelfStore extends ChangeNotifier {
   Future<void> refresh() async {
     final generation = ++_generation;
     final revision = _mutationRevision;
+    final recentRevision = _recentMutation;
     _loading = true;
     _error = null;
     _bookmarksError = null;
@@ -58,7 +90,7 @@ class BookshelfStore extends ChangeNotifier {
     try {
       final rows = await LocalBookshelf.list(recent: true);
       if (generation != _generation) return;
-      _recent = rows;
+      if (recentRevision == _recentMutation) _recent = rows;
     } catch (e) {
       if (generation != _generation) return;
       _recentError = e.toString();

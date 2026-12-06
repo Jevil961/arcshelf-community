@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../core/storage/offline_store.dart';
 import '../models/models.dart';
 import '../services/reading_progress_cache.dart';
+import '../services/local_bookshelf.dart';
 
 class LocalReadingEntry {
   const LocalReadingEntry(this.work, this.chapter, this.progress);
@@ -20,6 +21,7 @@ class LocalReadingEntry {
 class LibraryStore extends ChangeNotifier {
   LibraryStore._() {
     ReadingProgressCache.changes.addListener(_progressChanged);
+    LocalBookshelf.removals.addListener(_footprintsRemoved);
   }
   static final LibraryStore instance = LibraryStore._();
 
@@ -27,6 +29,17 @@ class LibraryStore extends ChangeNotifier {
   bool _loading = false;
   String? _error;
   int _revision = 0;
+  int _historyRevision = 0;
+  void _footprintsRemoved() {
+    final change = LocalBookshelf.removals.value;
+    if (change == null) return;
+    _historyRevision++;
+    _recent.removeWhere(
+      (_, entry) => change.matches(entry.work.source, entry.work.workId),
+    );
+    notifyListeners();
+  }
+
   Map<String, ReadingProgress> _positions = {};
   final Map<String, LocalReadingEntry> _recent = {};
   final Map<String, List<ChapterRef>> _chapterLists = {};
@@ -53,6 +66,7 @@ class LibraryStore extends ChangeNotifier {
 
   Future<void> _updateRecent(ReadingProgress progress) async {
     final revision = _revision;
+    final historyRevision = _historyRevision;
     final key = _key(progress.source, progress.workId);
     final work = _works
         .where(
@@ -67,6 +81,16 @@ class LibraryStore extends ChangeNotifier {
       return;
     }
     _positions[key] = progress;
+    final visible = await LocalBookshelf.isRecentVisible(
+      progress.source,
+      progress.workId,
+      progress.updatedAt,
+    );
+    if (revision != _revision || historyRevision != _historyRevision) return;
+    if (!visible) {
+      if (_recent.remove(key) != null) notifyListeners();
+      return;
+    }
     var chapters = _chapterLists[key];
     if (chapters == null) {
       chapters = await OfflineStore.instance.listChapters(
@@ -76,7 +100,11 @@ class LibraryStore extends ChangeNotifier {
       if (revision != _revision) return;
       _chapterLists[key] = chapters;
     }
-    if (revision != _revision || !identical(_positions[key], progress)) return;
+    if (revision != _revision ||
+        historyRevision != _historyRevision ||
+        !identical(_positions[key], progress)) {
+      return;
+    }
     final chapter = chapters
         .where((c) => c.id == progress.chapterId)
         .firstOrNull;
@@ -164,6 +192,7 @@ class LibraryStore extends ChangeNotifier {
   @override
   void dispose() {
     ReadingProgressCache.changes.removeListener(_progressChanged);
+    LocalBookshelf.removals.removeListener(_footprintsRemoved);
     super.dispose();
   }
 

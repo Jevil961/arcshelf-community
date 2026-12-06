@@ -74,6 +74,20 @@ class CommunitySpacePage extends StatelessWidget {
                   ),
                   _row(
                     context,
+                    Icons.history_rounded,
+                    '阅读足迹',
+                    '查看与删除最近阅读记录',
+                    () => context.go('/bookshelf'),
+                  ),
+                  _row(
+                    context,
+                    Icons.cleaning_services_outlined,
+                    '缓存管理',
+                    '清理图片与浏览缓存',
+                    () => context.push('/storage'),
+                  ),
+                  _row(
+                    context,
                     Icons.download_outlined,
                     '下载管理',
                     '本机任务与离线作品',

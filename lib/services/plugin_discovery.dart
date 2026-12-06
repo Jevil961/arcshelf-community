@@ -172,6 +172,23 @@ class PluginDiscoveryClient {
           );
   final Dio _dio;
   static const pageSize = 10;
+  static int _cacheEpoch = 0;
+  static const cachePrefix = 'plugin_discovery_';
+  static Future<void> clearMetadataCache() async {
+    _cacheEpoch++;
+    final prefs = await SharedPreferences.getInstance();
+    var failed = false;
+    for (final key
+        in prefs.getKeys().where((k) => k.startsWith(cachePrefix)).toList()) {
+      try {
+        if (!await prefs.remove(key)) failed = true;
+      } catch (_) {
+        failed = true;
+      }
+    }
+    if (failed) throw StateError('部分插件市场缓存清理失败，请重试');
+  }
+
   static const _ttl = Duration(minutes: 10);
   static const _hosts = {
     'api.github.com',
@@ -186,7 +203,9 @@ class PluginDiscoveryClient {
     int limit = 1024 * 1024,
     bool cache = true,
     bool force = false,
+    int? epoch,
   }) async {
+    final startedEpoch = epoch ?? _cacheEpoch;
     final prefs = cache ? await SharedPreferences.getInstance() : null;
     final key = 'plugin_discovery_${sha256.convert(utf8.encode(url))}';
     String? cached;
@@ -235,14 +254,16 @@ class PluginDiscoveryClient {
         if (status == 304) {
           await body?.stream.drain<void>();
           if (cached == null) throw const FormatException('市场缓存不可用，请重试');
-          await prefs?.setString(
-            key,
-            jsonEncode({
-              'body': cached,
-              'etag': etag,
-              'at': DateTime.now().millisecondsSinceEpoch,
-            }),
-          );
+          if (startedEpoch == _cacheEpoch) {
+            await prefs?.setString(
+              key,
+              jsonEncode({
+                'body': cached,
+                'etag': etag,
+                'at': DateTime.now().millisecondsSinceEpoch,
+              }),
+            );
+          }
           return (Uint8List.fromList(utf8.encode(cached)), false);
         }
         if (const {301, 302, 303, 307, 308}.contains(status)) {
@@ -275,7 +296,7 @@ class PluginDiscoveryClient {
           builder.add(chunk);
         }
         final bytes = builder.takeBytes();
-        if (prefs != null) {
+        if (prefs != null && startedEpoch == _cacheEpoch) {
           final text = utf8.decode(bytes);
           // Bound the persistent discovery cache, including old search queries.
           final keys = prefs
@@ -313,6 +334,7 @@ class PluginDiscoveryClient {
             limit: limit,
             cache: cache,
             force: force,
+            epoch: startedEpoch,
           );
         } on DioException {
           /* Keep a bounded offline fallback. */

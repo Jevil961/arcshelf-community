@@ -1,7 +1,7 @@
 name: arcshelf
 description: 免费非商用的本地阅读器与用户自选 APK、JSON 插件宿主
 publish_to: "none"
-version: 3.0.7+81
+version: 3.0.8+82
 
 environment:
   sdk: ">=3.13.2 <4.0.0"
@@ -49,6 +49,7 @@ dependencies:
   xpath_selector_html_parser: 3.0.1
   file_selector: ^1.1.0
 dev_dependencies:
+  file: 7.0.1
   flutter_lints: ^4.0.0
   integration_test:
     sdk: flutter

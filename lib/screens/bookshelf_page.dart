@@ -64,6 +64,14 @@ class _BookshelfPageState extends State<BookshelfPage>
           title: '我的书架',
           subtitle: '读到哪里，故事就等在哪里。',
           actions: [
+            if (_selectedTab == 0 && recent.isNotEmpty)
+              IconButton(
+                tooltip: '清空阅读足迹',
+                icon: const Icon(Icons.delete_sweep_outlined),
+                onPressed: store.historyBusy
+                    ? null
+                    : () => _confirmHistory(store),
+              ),
             IconButton.filledTonal(
               tooltip: '刷新书架',
               icon: const Icon(Icons.refresh_rounded, size: 20),
@@ -102,7 +110,8 @@ class _BookshelfPageState extends State<BookshelfPage>
                   ),
                 ),
               ),
-              if (_selectedTab == 1 && bookmarks.isNotEmpty) ...[
+              if ((_selectedTab == 1 && bookmarks.isNotEmpty) ||
+                  (_selectedTab == 0 && recent.isNotEmpty)) ...[
                 const SizedBox(width: 8),
                 TextButton(
                   onPressed: () => setState(() => _editing = !_editing),
@@ -189,7 +198,10 @@ class _BookshelfPageState extends State<BookshelfPage>
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(22, 16, 22, 26),
-                child: _ContinueCard(bookmark: items.first),
+                child: _ContinueCard(
+                  bookmark: items.first,
+                  onRemove: () => _confirmHistory(store, items.first),
+                ),
               ),
             ),
           if (gridItems.isNotEmpty) ...[
@@ -219,13 +231,16 @@ class _BookshelfPageState extends State<BookshelfPage>
                         ? b.lastChapter
                         : (b.author.isNotEmpty ? b.author : '等待翻开'),
                     onTap: () => _openBookmark(context, b),
-                    onLongPress: recent
-                        ? null
-                        : () => _confirmRemove(context, store, b),
-                    onMore: !recent && _editing
-                        ? () => _confirmRemove(context, store, b)
+                    onLongPress: () => recent
+                        ? _confirmHistory(store, b)
+                        : _confirmRemove(context, store, b),
+                    onMore: _editing
+                        ? () => recent
+                              ? _confirmHistory(store, b)
+                              : _confirmRemove(context, store, b)
                         : null,
                     remove: _editing,
+                    actionTooltip: recent ? '删除阅读足迹' : null,
                   );
                 }, childCount: gridItems.length),
               ),
@@ -235,6 +250,50 @@ class _BookshelfPageState extends State<BookshelfPage>
         ],
       ),
     );
+  }
+
+  Future<void> _confirmHistory(
+    BookshelfStore store, [
+    Bookmark? bookmark,
+  ]) async {
+    if (store.historyBusy) return;
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text(bookmark == null ? '清空阅读足迹？' : '删除这条阅读足迹？'),
+        content: Text(
+          '${bookmark == null ? '' : '${bookmark.title}\n\n'}收藏、离线图书和书内阅读位置会保留。再次阅读时会重新记录足迹。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(bookmark == null ? '清空' : '删除'),
+          ),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+    try {
+      if (bookmark == null) {
+        await store.clearRecent();
+      } else {
+        await store.removeRecent(bookmark.source, bookmark.workId);
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(bookmark == null ? '阅读足迹已清空' : '阅读足迹已删除')),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('删除未完成，请重试')));
+      }
+    }
   }
 
   void _confirmRemove(BuildContext context, BookshelfStore store, Bookmark b) {
@@ -296,7 +355,8 @@ Future<void> _openBookmark(BuildContext context, Bookmark bookmark) =>
     );
 
 class _ContinueCard extends StatelessWidget {
-  const _ContinueCard({required this.bookmark});
+  const _ContinueCard({required this.bookmark, required this.onRemove});
+  final VoidCallback onRemove;
   final Bookmark bookmark;
 
   Future<void> _continueReading(BuildContext context) async {
@@ -363,13 +423,25 @@ class _ContinueCard extends StatelessWidget {
           final details = Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                '上次翻开的故事',
-                style: TextStyle(
-                  fontSize: 11,
-                  color: cs.primary,
-                  fontWeight: FontWeight.w600,
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '上次翻开的故事',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: cs.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: '删除阅读足迹',
+                    onPressed: onRemove,
+                    icon: const Icon(Icons.close_rounded, size: 18),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                ],
               ),
               const SizedBox(height: 9),
               Text(

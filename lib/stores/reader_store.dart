@@ -745,6 +745,7 @@ class ReaderStore extends ChangeNotifier {
       'cover': work?.cover ?? '',
       'author': work?.author ?? '',
       'status': work?.status ?? '',
+      'last_read_at': (progress.updatedAt ?? DateTime.now()).toIso8601String(),
       'last_chapter':
           work?.chapters
               .where((c) => c.id == progress.chapterId)
@@ -754,7 +755,7 @@ class ReaderStore extends ChangeNotifier {
     };
     Future<void> persist() async {
       await ReadingProgressCache.write(progress);
-      await LocalBookshelf.save(metadata, recent: true);
+      await LocalBookshelf.save(metadata, recent: true, touch: false);
     }
 
     _localProgressChain = _localProgressChain.then<void>(
@@ -1359,6 +1360,16 @@ class ReaderStore extends ChangeNotifier {
   String? _prefetchRequestedWorkId;
 
   ChapterPayload? get prefetchedPayload => _prefetchedPayload;
+
+  void clearPrefetchCache() {
+    _prefetchGeneration++;
+    _prefetchFuture = null;
+    _prefetchRequestedChapterId = null;
+    _prefetchRequestedWorkId = null;
+    _prefetchedPayload = null;
+    _prefetchedChapterId = null;
+    _prefetchedWorkId = null;
+  }
 
   Future<void> preloadNextChapter() {
     if (_work == null) return Future<void>.value();

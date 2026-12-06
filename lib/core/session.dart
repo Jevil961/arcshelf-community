@@ -200,8 +200,12 @@ class AppSession extends ChangeNotifier {
   }
 
   Future<void> clearSearchHistory() async {
+    final previous = _searchHistory;
+    if (!await _prefs.setStringList(_kSearchHistory, [])) {
+      _searchHistory = previous;
+      throw StateError('搜索记录未能清空');
+    }
     _searchHistory = [];
-    await _prefs.setStringList(_kSearchHistory, _searchHistory);
     notifyListeners();
   }
 

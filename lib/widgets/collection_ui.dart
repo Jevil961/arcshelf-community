@@ -16,6 +16,7 @@ class CollectionCoverCard extends StatelessWidget {
     this.onLongPress,
     this.onMore,
     this.remove = false,
+    this.actionTooltip,
   });
 
   final String title;
@@ -27,6 +28,7 @@ class CollectionCoverCard extends StatelessWidget {
   final VoidCallback? onLongPress;
   final VoidCallback? onMore;
   final bool remove;
+  final String? actionTooltip;
 
   @override
   Widget build(BuildContext context) {
@@ -103,7 +105,7 @@ class CollectionCoverCard extends StatelessWidget {
                       top: 0,
                       right: 0,
                       child: IconButton(
-                        tooltip: remove ? '移出书架' : '作品选项',
+                        tooltip: actionTooltip ?? (remove ? '移出书架' : '作品选项'),
                         onPressed: onMore,
                         style: IconButton.styleFrom(
                           backgroundColor: const Color(0xD9222730),

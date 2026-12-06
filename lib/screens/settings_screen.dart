@@ -356,6 +356,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
           ]),
+          _group('记录与缓存', [
+            ListTile(
+              leading: const Icon(Icons.history_rounded),
+              title: const Text('阅读足迹'),
+              subtitle: const Text('查看、逐条删除或清空'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => context.go('/bookshelf'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.cleaning_services_outlined),
+              title: const Text('缓存管理'),
+              subtitle: const Text('图片、浏览页面与插件市场缓存'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => context.push('/storage'),
+            ),
+          ]),
           _group('下载与离线', [
             ListTile(
               leading: const Icon(Icons.folder_outlined),

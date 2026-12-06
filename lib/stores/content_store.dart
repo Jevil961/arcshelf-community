@@ -785,6 +785,22 @@ class ContentStore extends ChangeNotifier {
     );
   }
 
+  void clearBrowsingCache() {
+    _discoverGeneration++;
+    _searchGeneration++;
+    _discoverCache.clear();
+    _items = const [];
+    _featuredKey = null;
+    _page = 1;
+    _hasMore = true;
+    _loading = _loadingMore = _searching = false;
+    _query = '';
+    _searchResults = const [];
+    _searchGroups = const [];
+    _error = _searchError = _loadMoreError = null;
+    notifyListeners();
+  }
+
   void clearSearch() {
     _searchGeneration++;
     _query = '';
