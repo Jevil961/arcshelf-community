@@ -24,6 +24,7 @@ TOP_DIRS = {'.github', 'android', 'assets', 'config', 'docs', 'integration_test'
 BAD_PARTS = {'.git', '.runtime', '.dart_tool', 'build', '.gradle', '.kotlin',
              '.idea', '.vscode', 'data', 'secrets', 'screenshots', '__pycache__',
              'deploy_server', 'pro', 'node_modules'}
+LOCAL_ONLY_FILES = {'docs/PUBLICATION-AUDIT.md'}
 BAD_SUFFIXES = {'.apk', '.aab', '.zip', '.7z', '.rar', '.cbz', '.epub', '.pdf',
                 '.mp4', '.mp3', '.jks', '.keystore', '.clixml', '.dpapi',
                 '.arcshelf-secrets', '.pem', '.p12', '.pfx', '.key', '.db',
@@ -53,13 +54,15 @@ def path_issues(name: str, data: bytes) -> list[str]:
             errors.append('unreviewed-root-file')
     elif path.parts[0] not in TOP_DIRS:
         errors.append('unreviewed-directory')
+    if name in LOCAL_ONLY_FILES:
+        errors.append('local-maintenance-record')
     if parts & BAD_PARTS or path.suffix.lower() in BAD_SUFFIXES:
         errors.append('private-or-generated-file')
     lowered = path.name.lower()
     if (lowered.startswith(('.env', 'credentials', 'cookies', 'id_rsa', 'id_ed25519'))
             or lowered in {'key.properties', 'local.properties', 'thumbs.db', '.ds_store'}):
         errors.append('private-configuration')
-    png = (name.startswith('android/app/src/main/res/mipmap-') and lowered == 'ic_launcher.png') or name == 'test/fixtures/plugin_icon.png'
+    png = name == 'test/fixtures/plugin_icon.png'
     jar = name == 'android/gradle/wrapper/gradle-wrapper.jar'
     project_icon = name == 'docs/assets/arcshelf-icon.svg'
     if png:

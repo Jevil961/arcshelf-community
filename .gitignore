@@ -64,3 +64,6 @@ data/
 screenshots/
 .DS_Store
 Thumbs.db
+
+# Workstation maintenance records stay outside public source
+/docs/PUBLICATION-AUDIT.md

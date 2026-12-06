@@ -9,7 +9,8 @@ from check_public_repository import path_issues, secret_issues
 class PublicationGuardTest(unittest.TestCase):
     def test_blocks_generated_and_private_material(self):
         for path in ['data/books.db', 'android/local.properties', '.env',
-                     '.runtime/log.txt', 'lib/secret.jks', 'assets/key.pem',
+                     '.runtime/log.txt', 'docs/PUBLICATION-AUDIT.md',
+                     'lib/secret.jks', 'assets/key.pem',
                      'scripts/secrets.dpapi', 'docs/library.epub', 'build/cache.dart']:
             self.assertTrue(path_issues(path, b'placeholder'), path)
 
@@ -27,6 +28,9 @@ class PublicationGuardTest(unittest.TestCase):
 
     def test_blocks_unknown_assets_and_nul_in_source(self):
         self.assertTrue(path_issues('assets/unreviewed.png', b'PNG'))
+        icon = (Path(__file__).resolve().parents[2] / 'test/fixtures/plugin_icon.png').read_bytes()
+        self.assertEqual(path_issues('test/fixtures/plugin_icon.png', icon), [])
+        self.assertTrue(path_issues('android/app/src/main/res/mipmap-mdpi/ic_launcher.png', icon))
         self.assertIn('binary-in-text-file', path_issues('lib/hidden.dart', b'a\0b'))
 
 
