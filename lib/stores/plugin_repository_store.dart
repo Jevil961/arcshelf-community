@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../services/apk_plugin_manifest.dart';
 import '../services/arcshelf_plugin_repository.dart';
 import '../services/plugin_repository.dart';
+import '../services/github_public_file.dart';
 
 class PluginRepositoryStore extends ChangeNotifier {
   PluginRepositoryStore({Dio? dio})
@@ -127,6 +128,29 @@ class PluginRepositoryStore extends ChangeNotifier {
       throw const FormatException('仓库公钥发生变化，请核对作者身份后重新添加');
     }
     return descriptor;
+  }
+
+  Future<PluginRepositoryIndex> inspect(
+    PluginRepositoryDescriptor descriptor,
+  ) async {
+    final existing = byId(descriptor.id);
+    if (existing != null &&
+        existing.descriptor.fingerprint != descriptor.fingerprint) {
+      throw const FormatException('仓库作者身份发生变化');
+    }
+    final url = descriptor.indexes[hostPackage];
+    if (url == null) throw const FormatException('仓库不支持当前 APP');
+    final response = await _get(url);
+    final index = PluginRepositoryIndex(_decode(response.data!));
+    if (!await index.verify(
+      descriptor,
+      hostPackage,
+      floor: existing?.sequence ?? 0,
+      floorDigest: existing?.digest,
+    )) {
+      throw const FormatException('作者仓库签名、版本或有效期未通过验证');
+    }
+    return index;
   }
 
   Future<void> add(PluginRepositoryDescriptor descriptor) => _serial(() async {
@@ -304,6 +328,20 @@ class PluginRepositoryStore extends ChangeNotifier {
   }
 
   Future<Response<String>> _get(String url, {String? etag}) async {
+    try {
+      return await _getOnce(url, etag: etag);
+    } on DioException catch (e) {
+      final fallback = githubPublicFileFallback(url);
+      if (fallback == null || e.type == DioExceptionType.badResponse) rethrow;
+      return _getOnce(fallback, githubRaw: true);
+    }
+  }
+
+  Future<Response<String>> _getOnce(
+    String url, {
+    String? etag,
+    bool githubRaw = false,
+  }) async {
     // No app/account credentials or cookies are ever attached to repository requests.
     for (var redirects = 0; redirects < 5; redirects++) {
       if (!pluginHttpsUrl(url)) {
@@ -314,7 +352,10 @@ class PluginRepositoryStore extends ChangeNotifier {
         options: Options(
           responseType: ResponseType.stream,
           followRedirects: false,
-          headers: {if (etag != null) 'If-None-Match': etag},
+          headers: {
+            if (etag != null) 'If-None-Match': etag,
+            if (githubRaw) 'Accept': 'application/vnd.github.raw+json',
+          },
           validateStatus: (s) =>
               s == 200 ||
               s == 304 ||

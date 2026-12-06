@@ -15,7 +15,7 @@ import '../screens/work_detail_screen.dart';
 import '../screens/reader_screen.dart';
 import '../screens/settings_screen.dart';
 import '../screens/immersive_home.dart';
-import '../screens/apk_plugin_market_page.dart';
+import '../screens/plugin_discovery_page.dart';
 import '../screens/plugin_repositories_page.dart';
 import '../stores/apk_plugin_store.dart';
 import '../screens/plugin_hub_page.dart';
@@ -92,7 +92,7 @@ GoRouter createAppRouter() => GoRouter(
     GoRoute(path: '/help', builder: (c, s) => const CommunityHelpPage()),
     GoRoute(
       path: '/plugins/apk',
-      builder: (c, s) => const ApkPluginMarketPage(),
+      builder: (c, s) => const PluginDiscoveryPage(),
     ),
     GoRoute(
       path: '/plugins/repositories',

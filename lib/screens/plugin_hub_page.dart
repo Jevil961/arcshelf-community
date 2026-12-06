@@ -423,8 +423,8 @@ class _PluginHubPageState extends State<PluginHubPage> {
                           Expanded(
                             child: _LinkCard(
                               icon: Icons.android_rounded,
-                              title: 'APK 扩展',
-                              subtitle: '${apk.installed.length} 个已安装',
+                              title: '插件市场',
+                              subtitle: '发现漫画与小说插件',
                               onTap: () => context.push('/plugins/apk'),
                             ),
                           ),

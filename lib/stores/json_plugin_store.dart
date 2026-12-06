@@ -26,17 +26,24 @@ class JsonPluginRecord {
     this.rule, {
     required this.enabled,
     this.origin = '',
+    this.marketId = '',
+    this.marketVersion = 0,
+    this.marketHash = '',
     DateTime? updatedAt,
   }) : updatedAt = updatedAt ?? DateTime.now();
   final RuleSource rule;
   final bool enabled;
-  final String origin;
+  final String origin, marketId, marketHash;
+  final int marketVersion;
   final DateTime updatedAt;
   Map<String, dynamic> toJson() => {
     'rule': rule.original,
     'digest': rule.digest,
     'enabled': enabled,
     'origin': origin,
+    if (marketId.isNotEmpty) 'market_id': marketId,
+    if (marketId.isNotEmpty) 'market_version': marketVersion,
+    if (marketId.isNotEmpty) 'market_hash': marketHash,
     'updated_at': updatedAt.toIso8601String(),
   };
 }
@@ -99,10 +106,17 @@ class JsonPluginStore extends ChangeNotifier {
             if (item['digest'] != rule.digest) {
               throw const FormatException('规则散列发生变化');
             }
+            final marketId = item['market_id'] as String? ?? '';
+            final marketVersion = item['market_version'] as int? ?? 0;
+            final marketHash = item['market_hash'] as String? ?? '';
+            _validateMarket(marketId, marketVersion, marketHash);
             _records[rule.id] = JsonPluginRecord(
               rule,
               enabled: item['enabled'] == true && rule.compatible,
               origin: item['origin']?.toString() ?? '',
+              marketId: marketId,
+              marketVersion: marketVersion,
+              marketHash: marketHash,
               updatedAt: DateTime.tryParse(
                 item['updated_at']?.toString() ?? '',
               ),
@@ -227,24 +241,74 @@ class JsonPluginStore extends ChangeNotifier {
     throw const FormatException('导入链接重定向过多');
   }
 
+  static void _validateMarket(String id, int version, String hash) {
+    if (id.isEmpty && version == 0 && hash.isEmpty) return;
+    if (!RegExp(r'^[a-z0-9-]+/[a-z0-9_.-]+#[a-z][a-z0-9_-]{0,63}$')
+            .hasMatch(id) ||
+        version < 1 ||
+        !RegExp(r'^[0-9a-f]{64}$').hasMatch(hash)) {
+      throw const FormatException('JSON 插件发布信息无效');
+    }
+  }
+
   Future<void> install(List<RuleSource> sources, {String origin = ''}) =>
-      _serial(() async {
-        final next = {..._records};
-        for (final rule in sources) {
-          if (!rule.compatible) {
-            throw StateError('此来源尚未适配：${rule.issues.join(' · ')}');
-          }
-          next[rule.id] = JsonPluginRecord(
-            rule,
-            enabled: next[rule.id]?.enabled ?? true,
-            origin: origin,
-          );
+      _install(sources, origin: origin);
+
+  Future<void> installMarket(
+    List<RuleSource> sources, {
+    required String origin,
+    required String marketId,
+    required int marketVersion,
+    required String marketHash,
+  }) => _install(
+    sources,
+    origin: origin,
+    marketId: marketId,
+    marketVersion: marketVersion,
+    marketHash: marketHash,
+  );
+
+  Future<void> _install(
+    List<RuleSource> sources, {
+    String origin = '',
+    String marketId = '',
+    int marketVersion = 0,
+    String marketHash = '',
+  }) => _serial(() async {
+    _validateMarket(marketId, marketVersion, marketHash);
+    final next = {..._records};
+    if (marketId.isNotEmpty) {
+      for (final old in _records.values.where((r) => r.marketId == marketId)) {
+        if (old.marketVersion > marketVersion ||
+            (old.marketVersion == marketVersion &&
+                old.marketHash != marketHash)) {
+          throw const FormatException('JSON 插件版本回退或同版本文件发生变化');
         }
-        if (next.length > 500) {
-          throw const FormatException('最多管理 500 个 JSON 来源，请先移除不用的来源');
-        }
-        await _commit(next);
-      });
+      }
+    }
+    for (final rule in sources) {
+      if (marketId.isNotEmpty &&
+          next[rule.id] != null &&
+          next[rule.id]!.marketId != marketId) {
+        throw const FormatException('来源标识已被其他插件使用，请先在已安装中处理');
+      }
+      if (!rule.compatible) {
+        throw StateError('此来源尚未适配：${rule.issues.join(' · ')}');
+      }
+      next[rule.id] = JsonPluginRecord(
+        rule,
+        enabled: next[rule.id]?.enabled ?? true,
+        origin: origin,
+        marketId: marketId,
+        marketVersion: marketVersion,
+        marketHash: marketHash,
+      );
+    }
+    if (next.length > 500) {
+      throw const FormatException('最多管理 500 个 JSON 来源，请先移除不用的来源');
+    }
+    await _commit(next);
+  });
   Future<void> setEnabled(String id, bool enabled) => _serial(() async {
     final old = _records[id];
     if (old == null) return;
@@ -257,10 +321,18 @@ class JsonPluginStore extends ChangeNotifier {
         old.rule,
         enabled: enabled,
         origin: old.origin,
+        marketId: old.marketId,
+        marketVersion: old.marketVersion,
+        marketHash: old.marketHash,
         updatedAt: old.updatedAt,
       ),
     });
   });
+  Future<void> removeMarket(String marketId) => _serial(() async {
+    final next = {..._records}..removeWhere((_, r) => r.marketId == marketId);
+    await _commit(next);
+  });
+
   Future<void> remove(String id) => _serial(() async {
     final next = {..._records}..remove(id);
     await _commit(next);

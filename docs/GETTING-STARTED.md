@@ -99,6 +99,13 @@ ArcShelf 的 **本地** 用于管理已导入或下载的图书，**书架** 保
 
 支持阅读 3.x、异次元常见平面字段和 ArcShelf 原生 JSON 的部分能力。纯脚本转换不是完整浏览器或完整 Java 环境。具体格式、分页和限制见 [JSON 插件规范](JSON-PLUGINS.md)。
 
+
+### 自动发现插件市场
+
+ArcShelf 3.0.7+81 起可在插件市场直接浏览 GitHub 作者发布的 APK 与 JSON 插件，查看介绍、图标、截图和更新记录，再选择安装。作者在自己的仓库发布，无需向 ArcShelf 投稿或等待上架审核；[作者指南与模板](https://github.com/Jevil961/arcshelf-extensions/blob/main/docs/marketplace.md) 说明完整格式。
+
+首次安装仍没有书源，浏览不会订阅仓库或启用来源。APK 安装前验证作者签名仓库，再由 Android 确认；JSON 下载核对大小和 SHA-256，逐项预览兼容性与来源冲突。停用或卸载保留离线图书和阅读进度。发现依赖 GitHub 网络与搜索收录，可手动添加作者仓库或本地导入。
+
 ### APK 插件和仓库
 
 进入 **插件 → 添加来源 → APK 插件** 管理本地 ArcShelf API 1 插件。核对作者证书，完成 Android 系统安装后返回应用；按提示完成激活、信任确认和启用。

@@ -9,7 +9,8 @@ import '../widgets/apk_plugin_icon.dart';
 import 'plugin_repositories_page.dart';
 
 class ApkPluginMarketPage extends StatefulWidget {
-  const ApkPluginMarketPage({super.key, this.store});
+  const ApkPluginMarketPage({super.key, this.store, this.initialTab = 0});
+  final int initialTab;
   final ApkPluginStore? store;
   @override
   State<ApkPluginMarketPage> createState() => _ApkPluginMarketPageState();
@@ -19,7 +20,14 @@ class _ApkPluginMarketPageState extends State<ApkPluginMarketPage> {
   ApkPluginStore get store => widget.store ?? ApkPluginStore.instance;
   String _type = '全部';
   String _query = '';
-  int _tab = 0;
+  late int _tab;
+
+  @override
+  void initState() {
+    super.initState();
+    _tab = widget.initialTab;
+  }
+
   final _busy = <String>{};
   final _detailChanges = ValueNotifier(0);
 

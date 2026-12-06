@@ -10,7 +10,7 @@ ArcShelf API 1 通过 Android Service/Binder 调用独立插件。插件作为 A
 
 仓库从「插件 → 插件仓库」手动添加。输入 `用户名/仓库名`、GitHub 仓库 URL 或 HTTPS `repository.json`；确认发布者指纹后订阅。仓库必须为当前宿主提供签名索引（`com.arcshelf.community`），其他宿主版本不会混用。首次安装无默认仓库或自动插件安装。
 
-仓库管理页提供 [ArcShelf Extensions](https://github.com/Jevil961/arcshelf-extensions) 的可选添加入口。它不会自动订阅、信任或安装来源；用户确认发布者后才获取插件列表。小说和漫画插件在独立仓库维护，主应用不附带来源索引。测试使用 example.com 合成数据，发布前须完成版权与安全审核，私钥必须放在仓库外。
+仓库管理页提供 [ArcShelf Extensions](https://github.com/Jevil961/arcshelf-extensions) 的可选添加入口。它不会自动订阅、信任或安装来源；用户确认发布者后才获取插件列表。小说和漫画插件在独立仓库维护，主应用不附带来源索引。测试使用 example.com 合成数据，作者应确认代码、内容来源与授权情况，私钥必须放在仓库外。
 
 社区版使用独立的 `repository.community.json`，其中正式版索引为 `index.community.json`，调试版索引为 `index.community-debug.json`。新客户端输入该仓库的 GitHub 地址时会自动选择社区版描述；旧版社区客户端也可以直接填写 `https://raw.githubusercontent.com/Jevil961/arcshelf-extensions/main/repository.community.json`。原 `repository.json` 保留旧宿主索引，避免影响已有客户端。
 
@@ -18,4 +18,11 @@ ArcShelf API 1 通过 Android Service/Binder 调用独立插件。插件作为 A
 
 Mihon / Komikku 插件使用不同的宿主 API，本版借鉴其独立安装和仓库管理方式，不声称直接兼容其 APK。
 
-投稿前请阅读 [版权与许可规范](../COPYRIGHT.md) 和 [贡献要求](../CONTRIBUTING.md)。主应用接口不会向插件作者授予站点或作品权利。
+发布前请阅读 [版权与许可规范](../COPYRIGHT.md) 和 [贡献要求](../CONTRIBUTING.md)。主应用接口不会向插件作者授予站点或作品权利。
+
+
+## 自动发现插件市场
+
+ArcShelf 3.0.7+81 起可在插件市场直接浏览 GitHub 作者发布的 APK 与 JSON 插件，查看介绍、图标、截图和更新记录，再选择安装。作者在自己的仓库发布，无需向 ArcShelf 投稿或等待上架审核；[作者指南与模板](https://github.com/Jevil961/arcshelf-extensions/blob/main/docs/marketplace.md) 说明完整格式。
+
+首次安装仍没有书源，浏览不会订阅仓库或启用来源。APK 安装前验证作者签名仓库，再由 Android 确认；JSON 下载核对大小和 SHA-256，逐项预览兼容性与来源冲突。停用或卸载保留离线图书和阅读进度。发现依赖 GitHub 网络与搜索收录，可手动添加作者仓库或本地导入。
