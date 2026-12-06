@@ -1,0 +1,24 @@
+name: 问题反馈
+description: 报告阅读、导入、界面或通用插件兼容问题
+body:
+  - type: markdown
+    attributes:
+      value: 请勿提交密码、Cookie、私人文件或受版权保护的正文。站点自身失效请先与来源作者核对。
+  - type: input
+    id: version
+    attributes:
+      label: 应用版本与 Android 版本
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤与实际结果
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期行为与脱敏示例
+    validations:
+      required: true

@@ -1,0 +1,4 @@
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/arcshelf_launch" />
+    <foreground android:drawable="@drawable/arcshelf_mark" />
+</adaptive-icon>

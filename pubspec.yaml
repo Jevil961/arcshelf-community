@@ -1,0 +1,61 @@
+name: arcshelf
+description: 免费非商用的本地阅读器与用户自选 APK、JSON 插件宿主
+publish_to: "none"
+version: 3.0.5+79
+
+environment:
+  sdk: ">=3.13.2 <4.0.0"
+  flutter: ">=3.47.2"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+
+  # 状态管理
+  provider: ^6.1.2
+
+  # 网络
+  dio: ^5.5.0+1
+
+  # HTML 解析（爬虫核心）
+  html: ^0.15.4
+
+  # 本地存储
+  shared_preferences: ^2.2.3
+  sqflite: ^2.3.3+1
+  path: ^1.9.0
+  path_provider: ^2.1.3
+  flutter_secure_storage: ^10.3.1
+
+  # 路由
+  go_router: ^17.3.0
+
+  # UI
+  cached_network_image: ^3.3.1
+  flutter_cache_manager: ^3.4.1
+  shimmer: ^3.0.0
+
+  # 应用版本与外部链接
+  package_info_plus: ^10.2.1
+  url_launcher: ^6.3.0
+
+  # 工具
+  crypto: ^3.0.3
+  cryptography: ^2.9.0
+  archive: ^4.7.1
+  xml: ^6.6.1
+  json_path: 0.9.0
+  xpath_selector_html_parser: 3.0.1
+  file_selector: ^1.1.0
+dev_dependencies:
+  flutter_lints: ^4.0.0
+  integration_test:
+    sdk: flutter
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/licenses/
