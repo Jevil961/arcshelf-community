@@ -44,7 +44,10 @@ class SearchResultGroup {
   String get id => searchRouteKey(primary);
   String get title => primary['title']?.toString() ?? '';
   ContentType get contentType => parseContentType(primary['content_type']);
-  int get sourceCount => routes.map((item) => item['source']).toSet().length;
+  late final int sourceCount = routes
+      .map((item) => item['source'])
+      .toSet()
+      .length;
 
   bool contains(String source, String workId) => routes.any(
     (item) => item['source'] == source && item['work_id'] == workId,
@@ -55,7 +58,7 @@ class SearchResultGroup {
   static SearchResultGroup? fromJson(Object? raw) {
     if (raw is! Map || raw['routes'] is! List) return null;
     final rows = raw['routes'] as List;
-    if (rows.isEmpty || rows.length > 100) return null;
+    if (rows.isEmpty) return null;
     try {
       final groups = groupSearchResults(
         rows.whereType<Map>().map((item) => Map<String, dynamic>.from(item)),
@@ -124,8 +127,9 @@ List<SearchResultGroup> groupSearchResults(
     return 4;
   }
 
+  final ranks = {for (final group in groups) group.id: relevance(group)};
   groups.sort((a, b) {
-    final match = relevance(a).compareTo(relevance(b));
+    final match = ranks[a.id]!.compareTo(ranks[b.id]!);
     return match != 0 ? match : order[a.id]!.compareTo(order[b.id]!);
   });
   return List.unmodifiable(groups);
@@ -142,3 +146,7 @@ Map<String, dynamic> groupedWorkRouteExtra({
   'search_group': group.toJson(),
   'search_revision': searchRevision,
 };
+
+List<SearchResultGroup> groupSearchSnapshot(
+  (List<Map<String, dynamic>>, String) input,
+) => groupSearchResults(input.$1, query: input.$2);

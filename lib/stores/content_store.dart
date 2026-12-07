@@ -13,9 +13,15 @@ import '../models/models.dart';
 /// 内容由用户安装的 APK 或 JSON 插件获取，无私有服务端。
 class ContentStore extends ChangeNotifier {
   ContentStore({this._session, BaseProvider? Function(String)? providerFor})
-    : _providerFor = providerFor ?? CrawlerEngine.instance.providerFor;
+    : _customProvider = providerFor != null,
+      _providerFor = providerFor ?? CrawlerEngine.instance.providerFor;
 
   final BaseProvider? Function(String) _providerFor;
+  final bool _customProvider;
+  bool _hasProvider(String id) => _customProvider
+      ? _providerFor(id) != null
+      : CrawlerEngine.instance.hasLocalAdapter(id);
+  Timer? _searchPublishTimer;
   bool _automaticSource = true;
   bool get automaticSource => _automaticSource;
   String? _loadMoreError;
@@ -31,6 +37,7 @@ class ContentStore extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _searchPublishTimer?.cancel();
     _discoverGeneration++;
     _searchGeneration++;
     super.dispose();
@@ -54,7 +61,7 @@ class ContentStore extends ChangeNotifier {
   }
 
   List<SourceInfo> _sources = const [];
-  Map<String, BaseProvider?> _sourceProviders = const {};
+  Map<String, Object?> _sourceProviders = const {};
   ContentType _contentType = ContentType.comic;
   String? _selectedSourceId;
   String _view = 'all';
@@ -132,7 +139,10 @@ class ContentStore extends ChangeNotifier {
       }
       _normalizeView();
       _sourceProviders = {
-        for (final source in _sources) source.id: _providerFor(source.id),
+        for (final source in _sources)
+          source.id: _customProvider
+              ? _providerFor(source.id)
+              : CrawlerEngine.instance.sourceDef(source.id),
       };
       notifyListeners();
     } catch (e) {
@@ -607,7 +617,7 @@ class ContentStore extends ChangeNotifier {
               !_exhaustedDiscoverySources.contains(s.id) &&
               s.status == 'ready' &&
               s.capabilities.contains('discover') &&
-              _providerFor(s.id) != null,
+              _hasProvider(s.id),
         )
         .toList();
     candidates.sort(
@@ -713,11 +723,12 @@ class ContentStore extends ChangeNotifier {
   bool get searching => _searching;
   String? get searchError => _searchError;
 
-  Future<void> search(String q) async {
+  Future<void> search(String q, {String? sourceId}) async {
+    _searchPublishTimer?.cancel();
     final generation = ++_searchGeneration;
     final query = q.trim();
     _query = query;
-    _searchResults = [];
+    _searchResults = const [];
     _searchGroups = const [];
     _searchError = null;
     _searchCompleted = 0;
@@ -725,56 +736,89 @@ class ContentStore extends ChangeNotifier {
         .where(
           (s) =>
               s.ready &&
+              (sourceId == null || s.id == sourceId) &&
               s.capabilities.contains('search') &&
-              _providerFor(s.id) != null,
+              _hasProvider(s.id),
         )
         .toList();
+    candidates.sort(
+      (a, b) => (_latency[a.id] ?? 999999).compareTo(_latency[b.id] ?? 999999),
+    );
     _searchTotal = candidates.length;
     _searching = query.isNotEmpty && candidates.isNotEmpty;
     notifyListeners();
     if (!_searching) return;
-    var failures = 0;
-    var next = 0;
+    final rows = <String, Map<String, dynamic>>{};
+    var failures = 0, next = 0;
+    var dirty = false;
+    var publishedFirst = false;
+    Future<void> publishing = Future.value();
+    bool current() => !_disposed && generation == _searchGeneration;
+    Future<void> publish() {
+      publishing = publishing.then((_) async {
+        if (!current()) return;
+        if (dirty) {
+          dirty = false;
+          final snapshot = List<Map<String, dynamic>>.of(rows.values);
+          final groups = snapshot.length >= 500
+              ? await compute(groupSearchSnapshot, (snapshot, query))
+              : groupSearchResults(snapshot, query: query);
+          if (!current()) return;
+          _searchResults = List.unmodifiable(snapshot);
+          _searchGroups = groups;
+          publishedFirst = true;
+        }
+        _searching = _searchCompleted < _searchTotal;
+        if (!_searching && failures == _searchTotal) {
+          _searchError = '所有线路暂时无法搜索，请稍后重试';
+        }
+        notifyListeners();
+      });
+      return publishing;
+    }
+
+    void schedule() {
+      if (_searchPublishTimer?.isActive == true) return;
+      _searchPublishTimer = Timer(
+        publishedFirst ? const Duration(milliseconds: 150) : Duration.zero,
+        () {
+          if (current()) unawaited(publish());
+        },
+      );
+    }
+
     Future<void> worker() async {
-      while (!_disposed &&
-          generation == _searchGeneration &&
-          next < candidates.length) {
-        final src = candidates[next++];
+      while (current() && next < candidates.length) {
+        final source = candidates[next++];
         final timer = Stopwatch()..start();
         try {
-          final items = await _providerFor(src.id)!
+          final items = await _providerFor(source.id)!
               .search(query)
               .timeout(const Duration(seconds: 25));
-          if (_disposed || generation != _searchGeneration) return;
-          final valid = _dedupeByWorkId(
-            _normalizeItems(items, src.id)
-                .map(
-                  (item) => {
-                    ...item,
-                    'source': src.id,
-                    'content_type': src.contentType.name,
-                  },
-                )
-                .toList(growable: false),
-          );
+          if (!current()) return;
+          final valid = _normalizeItems(items, source.id);
+          for (final item in valid) {
+            if ((item['work_id']?.toString() ?? '').isEmpty) continue;
+            final row = {
+              ...item,
+              'source': source.id,
+              'content_type': source.contentType.name,
+            };
+            rows.putIfAbsent(searchRouteKey(row), () => row);
+          }
           if (valid.isNotEmpty) {
-            _latency[src.id] = timer.elapsedMilliseconds;
-            _sourceFailures.remove(src.id);
-            _searchResults = _dedupeByWorkId([..._searchResults, ...valid]);
-            _searchGroups = groupSearchResults(_searchResults, query: query);
+            dirty = true;
+            _latency[source.id] = timer.elapsedMilliseconds;
+            _sourceFailures.remove(source.id);
           }
         } catch (e) {
-          if (_disposed || generation != _searchGeneration) return;
+          if (!current()) return;
           failures++;
-          _sourceFailures[src.id] = e.toString();
+          _sourceFailures[source.id] = e.toString();
         } finally {
-          if (!_disposed && generation == _searchGeneration) {
+          if (current()) {
             _searchCompleted++;
-            _searching = _searchCompleted < _searchTotal;
-            if (!_searching && failures == _searchTotal) {
-              _searchError = '所有线路暂时无法搜索，请稍后重试';
-            }
-            notifyListeners();
+            schedule();
           }
         }
       }
@@ -783,9 +827,21 @@ class ContentStore extends ChangeNotifier {
     await Future.wait(
       List.generate(candidates.length.clamp(0, 6), (_) => worker()),
     );
+    if (!current()) return;
+    _searchPublishTimer?.cancel();
+    await publish();
+  }
+
+  /// Stop scheduling sources while keeping the results already shown.
+  void stopSearch() {
+    _searchPublishTimer?.cancel();
+    _searchGeneration++;
+    _searching = false;
+    notifyListeners();
   }
 
   void clearBrowsingCache() {
+    _searchPublishTimer?.cancel();
     _discoverGeneration++;
     _searchGeneration++;
     _discoverCache.clear();
@@ -802,6 +858,7 @@ class ContentStore extends ChangeNotifier {
   }
 
   void clearSearch() {
+    _searchPublishTimer?.cancel();
     _searchGeneration++;
     _query = '';
     _searching = false;
@@ -813,6 +870,7 @@ class ContentStore extends ChangeNotifier {
 
   /// 仅清空关键词，保留结果（返回搜索页时仍可看上次列表）
   void clearQueryKeepResults() {
+    _searchPublishTimer?.cancel();
     _searchGeneration++;
     _query = '';
     _searching = false;

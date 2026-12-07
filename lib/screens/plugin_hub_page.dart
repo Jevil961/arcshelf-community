@@ -22,6 +22,14 @@ class _PluginHubPageState extends State<PluginHubPage> {
   JsonPluginStore get store => widget.jsonStore ?? JsonPluginStore.instance;
   ApkPluginStore get apk => widget.apkStore ?? ApkPluginStore.instance;
   String _filter = 'all';
+  String _query = '';
+  final _queryController = TextEditingController();
+  @override
+  void dispose() {
+    _queryController.dispose();
+    super.dispose();
+  }
+
   bool _busy = false;
   void _error(Object error) {
     if (mounted) {
@@ -320,8 +328,15 @@ class _PluginHubPageState extends State<PluginHubPage> {
                 _filter == 'all' ||
                 (_filter == 'enabled' ? r.enabled : r.rule.type == _filter),
           )
+          .where(
+            (r) =>
+                _query.isEmpty ||
+                '${r.rule.name} ${r.rule.baseUrl} ${r.rule.author}'
+                    .toLowerCase()
+                    .contains(_query),
+          )
           .toList();
-      final enabled = store.records.where((r) => r.enabled).length;
+      final enabled = store.enabledCount;
       return Scaffold(
         body: SafeArea(
           bottom: false,
@@ -452,6 +467,37 @@ class _PluginHubPageState extends State<PluginHubPage> {
                                   ?.copyWith(fontWeight: FontWeight.w600),
                             ),
                           ),
+                          if (records.isNotEmpty)
+                            PopupMenuButton<bool>(
+                              tooltip: '批量管理当前筛选',
+                              icon: const Icon(
+                                Icons.playlist_add_check_rounded,
+                              ),
+                              enabled: !_busy,
+                              itemBuilder: (_) => [
+                                PopupMenuItem(
+                                  value: true,
+                                  child: Text('启用这 ${records.length} 个来源'),
+                                ),
+                                PopupMenuItem(
+                                  value: false,
+                                  child: Text('停用这 ${records.length} 个来源'),
+                                ),
+                              ],
+                              onSelected: (enabled) async {
+                                setState(() => _busy = true);
+                                try {
+                                  await store.setEnabledMany(
+                                    records.map((r) => r.rule.id),
+                                    enabled,
+                                  );
+                                } catch (error) {
+                                  _error(error);
+                                } finally {
+                                  if (mounted) setState(() => _busy = false);
+                                }
+                              },
+                            ),
                           if (store.records.isNotEmpty)
                             IconButton(
                               tooltip: '导出所有 JSON 来源',
@@ -494,6 +540,30 @@ class _PluginHubPageState extends State<PluginHubPage> {
                           ],
                         ),
                       ),
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: _queryController,
+                        decoration: InputDecoration(
+                          prefixIcon: const Icon(Icons.search_rounded),
+                          hintText: '搜索名称、作者或域名',
+                          suffixIcon: _query.isEmpty
+                              ? null
+                              : IconButton(
+                                  tooltip: '清空筛选',
+                                  icon: const Icon(Icons.close_rounded),
+                                  onPressed: () {
+                                    _queryController.clear();
+                                    setState(() => _query = '');
+                                  },
+                                ),
+                        ),
+                        onChanged: (value) =>
+                            setState(() => _query = value.trim().toLowerCase()),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        '显示 ${records.length} / ${store.records.length} 个来源',
+                      ),
                       if (store.error != null)
                         Padding(
                           padding: const EdgeInsets.only(top: 14),
@@ -507,15 +577,15 @@ class _PluginHubPageState extends State<PluginHubPage> {
                 ),
               ),
               if (records.isEmpty)
-                const SliverPadding(
-                  padding: EdgeInsets.fromLTRB(24, 12, 24, 42),
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(24, 12, 24, 42),
                   sliver: SliverToBoxAdapter(
                     child: Column(
                       children: [
                         Icon(Icons.data_object_rounded, size: 44),
                         SizedBox(height: 16),
                         Text(
-                          '还没有添加来源',
+                          store.records.isEmpty ? '还没有添加来源' : '没有匹配的来源',
                           style: TextStyle(
                             fontSize: 19,
                             fontWeight: FontWeight.w600,
@@ -523,7 +593,9 @@ class _PluginHubPageState extends State<PluginHubPage> {
                         ),
                         SizedBox(height: 8),
                         Text(
-                          '从网络链接、本地文件或剪贴板导入\n小说和漫画使用同一套阅读体验',
+                          store.records.isEmpty
+                              ? '从网络链接、本地文件或剪贴板导入\n小说和漫画使用同一套阅读体验'
+                              : '试试其他关键词，或切换上方筛选',
                           textAlign: TextAlign.center,
                           style: TextStyle(fontSize: 14, height: 1.6),
                         ),
@@ -539,6 +611,7 @@ class _PluginHubPageState extends State<PluginHubPage> {
                     itemBuilder: (context, index) {
                       final record = records[index], rule = record.rule;
                       return Padding(
+                        key: ValueKey(rule.id),
                         padding: const EdgeInsets.only(bottom: 10),
                         child: StudioPanel(
                           padding: EdgeInsets.zero,

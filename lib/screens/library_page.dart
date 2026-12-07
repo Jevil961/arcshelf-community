@@ -1,3 +1,5 @@
+import '../widgets/source_picker.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -72,49 +74,12 @@ class _LibraryPageState extends State<LibraryPage> {
 
   Future<void> _chooseSource() async {
     final store = context.read<ContentStore>();
-    final chosen = await showModalBottomSheet<String>(
+    final chosen = await showSourcePicker(
       context: context,
-      useRootNavigator: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (sheetContext) => SizedBox(
-        height: MediaQuery.sizeOf(sheetContext).height * .62,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 4, 24, 16),
-              child: Text(
-                store.contentType == ContentType.comic ? '漫画线路' : '小说线路',
-                style: const TextStyle(
-                  fontSize: 23,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-            Expanded(
-              child: ListView(
-                children: [
-                  for (final source in store.sources)
-                    ListTile(
-                      enabled: source.ready,
-                      leading: SourceStatusDot(status: source.status),
-                      title: Text(source.name),
-                      subtitle: Text(_sourceDescription(source)),
-                      trailing: source.id == store.selectedSource?.id
-                          ? Icon(
-                              Icons.check_circle_rounded,
-                              color: Theme.of(sheetContext).colorScheme.primary,
-                            )
-                          : const Icon(Icons.chevron_right_rounded),
-                      onTap: () => Navigator.of(sheetContext).pop(source.id),
-                    ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+      sources: store.sources,
+      title: store.contentType == ContentType.comic ? '漫画线路' : '小说线路',
+      selectedId: store.selectedSourceId,
+      description: _sourceDescription,
     );
     if (!mounted || chosen == null) return;
     HapticFeedback.selectionClick();

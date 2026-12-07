@@ -15,6 +15,8 @@ class CrawlerEngine {
   static final instance = CrawlerEngine._();
   final Map<String, SourceDefinition> _sourceDefs = {};
   final Map<String, BaseProvider> _providers = {};
+  final Map<String, String> _keys = {};
+  final Map<String, SourceInfo> _infos = {};
   void applyApkPlugins(List<SourceDefinition> definitions) =>
       _apply('android_plugin', 'apk_', definitions);
   void applyJsonPlugins(List<SourceDefinition> definitions) =>
@@ -32,25 +34,21 @@ class CrawlerEngine {
       if (!next.containsKey(old.id)) {
         _sourceDefs.remove(old.id);
         _providers.remove(old.id);
+        _keys.remove(old.id);
+        _infos.remove(old.id);
       }
     }
     for (final def in next.values) {
       final old = _sourceDefs[def.id];
+      if (identical(old, def)) continue;
+      final key = _definitionKey(def);
+      if (old != null && _keys[def.id] == key) continue;
       _sourceDefs[def.id] = def;
-      if (old != null &&
-          _definitionKey(old) == _definitionKey(def) &&
-          _providers.containsKey(def.id)) {
-        continue;
-      }
-      final adapter = type == 'android_plugin'
-          ? AndroidPluginProvider(def)
-          : JsonRuleProvider(def);
-      late final ManagedProvider provider;
-      provider = ManagedProvider(
-        adapter,
-        isCurrent: () => identical(_providers[def.id], provider),
-      );
-      _providers[def.id] = provider;
+      _keys[def.id] = key;
+      _infos.remove(def.id);
+      // Installing thousands of rules must not create thousands of HTTP clients.
+      // Removing the old instance also invalidates all outstanding old callers.
+      _providers.remove(def.id);
     }
   }
 
@@ -78,7 +76,11 @@ class CrawlerEngine {
   }
 
   SourceInfo _defToSourceInfo(SourceDefinition d) {
-    final hasProvider = _providers.containsKey(d.id);
+    return _infos.putIfAbsent(d.id, () => _sourceInfo(d));
+  }
+
+  SourceInfo _sourceInfo(SourceDefinition d) {
+    final hasProvider = hasLocalAdapter(d.id);
     return SourceInfo(
       id: d.id,
       name: d.name,
@@ -99,11 +101,23 @@ class CrawlerEngine {
   /// 根据 SourceInfo / source id 获取 Provider
   BaseProvider? providerFor(dynamic sourceOrId) {
     final id = sourceOrId is String ? sourceOrId : sourceOrId?.id ?? '';
-    return _providers[id];
+    final definition = _sourceDefs[id];
+    if (definition == null) return null;
+    return _providers.putIfAbsent(id, () {
+      final adapter = definition.adapterType == 'android_plugin'
+          ? AndroidPluginProvider(definition)
+          : JsonRuleProvider(definition);
+      late final ManagedProvider provider;
+      provider = ManagedProvider(
+        adapter,
+        isCurrent: () => identical(_providers[id], provider),
+      );
+      return provider;
+    });
   }
 
   /// 判断是否支持本地爬虫
-  bool hasLocalAdapter(String sourceId) => _providers.containsKey(sourceId);
+  bool hasLocalAdapter(String sourceId) => _sourceDefs.containsKey(sourceId);
 }
 
 String _definitionKey(SourceDefinition source) {

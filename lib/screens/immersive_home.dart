@@ -1,3 +1,5 @@
+import '../widgets/source_picker.dart';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -63,74 +65,24 @@ class _ImmersiveHomeState extends State<ImmersiveHome> {
 
   Future<void> _sources() async {
     final store = context.read<ContentStore>();
-    final selected = await showModalBottomSheet<String>(
+    final selected = await showSourcePicker(
       context: context,
-      useRootNavigator: true,
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: SizedBox(
-          height: MediaQuery.sizeOf(sheetContext).height * .55,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(24, 4, 24, 16),
-                child: Text(
-                  store.contentType == ContentType.novel ? '选择小说线路' : '选择漫画线路',
-                  style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              Expanded(
-                child: ListView(
-                  children: [
-                    ListTile(
-                      leading: const Icon(Icons.bolt_rounded),
-                      title: const Text('自动选择最快线路'),
-                      subtitle: const Text('在抽查通过的线路中，优先打开响应最快的来源'),
-                      trailing: store.automaticSource
-                          ? const Icon(Icons.check_circle_rounded)
-                          : null,
-                      onTap: () => Navigator.of(sheetContext).pop('auto'),
-                    ),
-                    for (final source in store.sources)
-                      ListTile(
-                        leading: SourceStatusDot(status: source.status),
-                        title: Text(source.name),
-                        subtitle: Text(
-                          !source.ready
-                              ? '当前不可用'
-                              : source.adapterType == 'android_plugin' &&
-                                    !source.capabilities.contains('discover')
-                              ? '仅提供搜索 · 可在多源搜索中使用'
-                              : source.status == 'degraded'
-                              ? (source.adapterConfig['_audit_note']
-                                        ?.toString() ??
-                                    source.availabilityNote ??
-                                    '完整性抽查未通过 · 可手动重试')
-                              : store.sourceFailure(source.id) != null
-                              ? '最近加载失败 · 可点击重试'
-                              : store.sourceLatency(source.id) != null
-                              ? '${store.sourceLatency(source.id)} ms · 最近有效响应'
-                              : '点击切换来源',
-                        ),
-                        trailing: source.id == store.selectedSource?.id
-                            ? const Icon(Icons.check_circle_rounded)
-                            : const Icon(Icons.chevron_right),
-                        enabled:
-                            source.ready &&
-                            source.capabilities.contains('discover'),
-                        onTap: () => Navigator.of(sheetContext).pop(source.id),
-                      ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+      sources: store.sources,
+      title: store.contentType == ContentType.novel ? '选择小说线路' : '选择漫画线路',
+      selectedId: store.automaticSource ? 'auto' : store.selectedSourceId,
+      automaticLabel: '自动选择最快线路',
+      automaticDescription: '优先尝试最近响应较快的来源，先返回有效内容的线路先显示',
+      enabled: (source) =>
+          source.ready && source.capabilities.contains('discover'),
+      description: (source) => !source.ready
+          ? '当前不可用'
+          : !source.capabilities.contains('discover')
+          ? '仅提供搜索 · 可在多源搜索中使用'
+          : store.sourceFailure(source.id) != null
+          ? '最近加载失败 · 可点击重试'
+          : store.sourceLatency(source.id) != null
+          ? '${store.sourceLatency(source.id)} ms · 最近有效响应'
+          : '点击切换来源',
     );
     if (!mounted || selected == null) return;
     setState(() => _featured = 0);

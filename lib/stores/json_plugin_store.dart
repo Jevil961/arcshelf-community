@@ -66,7 +66,9 @@ class JsonPluginStore extends ChangeNotifier {
   final Future<Directory> Function() _directory;
   final Dio _dio;
   final Map<String, JsonPluginRecord> _records = {};
-  List<JsonPluginRecord> get records => List.unmodifiable(_records.values);
+  List<JsonPluginRecord> _snapshot = const [];
+  List<JsonPluginRecord> get records => _snapshot;
+  int get enabledCount => records.where((r) => r.enabled).length;
   final Map<String, String> health = {};
   bool loading = false;
   String? error;
@@ -95,36 +97,9 @@ class JsonPluginStore extends ChangeNotifier {
       final target = await _file();
       if (await target.exists()) {
         final data = await target.readAsBytes();
-        if (data.length > maxBytes) throw const FormatException('来源设置超过上限');
-        final decoded = jsonDecode(utf8.decode(data)) as List;
-        for (final raw in decoded) {
-          try {
-            final item = Map<String, dynamic>.from(raw as Map);
-            final rule = RuleSource.fromJson(
-              Map<String, dynamic>.from(item['rule'] as Map),
-            );
-            if (item['digest'] != rule.digest) {
-              throw const FormatException('规则散列发生变化');
-            }
-            final marketId = item['market_id'] as String? ?? '';
-            final marketVersion = item['market_version'] as int? ?? 0;
-            final marketHash = item['market_hash'] as String? ?? '';
-            _validateMarket(marketId, marketVersion, marketHash);
-            _records[rule.id] = JsonPluginRecord(
-              rule,
-              enabled: item['enabled'] == true && rule.compatible,
-              origin: item['origin']?.toString() ?? '',
-              marketId: marketId,
-              marketVersion: marketVersion,
-              marketHash: marketHash,
-              updatedAt: DateTime.tryParse(
-                item['updated_at']?.toString() ?? '',
-              ),
-            );
-          } catch (_) {
-            error = '部分来源设置损坏，已停用；本地图书不受影响';
-          }
-        }
+        final decoded = await compute(_decodeRegistry, data);
+        _records.addAll(decoded.$1);
+        if (decoded.$2) error = '部分来源设置损坏，已停用；本地图书不受影响';
       }
     } catch (_) {
       error = '来源设置未能读取，可重新导入；本地图书不受影响';
@@ -141,53 +116,7 @@ class JsonPluginStore extends ChangeNotifier {
   }();
 
   Future<List<RuleCandidate>> inspectText(String value) async {
-    value = value.replaceFirst('\uFEFF', '');
-    if (utf8.encode(value).length > maxBytes) {
-      throw const FormatException('JSON 文件超过 8 MiB');
-    }
-    if (value.trimLeft().startsWith('<')) {
-      final pre = html.parse(value).querySelector('pre');
-      if (pre == null) throw const FormatException('这是网页，请使用下载 JSON 的地址或本地文件');
-      value = pre.text;
-    }
-    final dynamic decoded;
-    try {
-      decoded = jsonDecode(value);
-    } catch (_) {
-      throw const FormatException('内容不是有效 JSON，请检查链接或文件');
-    }
-    final entries = decoded is List
-        ? decoded
-        : decoded is Map && decoded['sources'] is List
-        ? decoded['sources'] as List
-        : [decoded];
-    if (entries.isEmpty || entries.length > 2000) {
-      throw const FormatException('一次导入需为 1–2000 个来源');
-    }
-    final result = <RuleCandidate>[];
-    final ids = <String>{};
-    for (final entry in entries) {
-      try {
-        final source = RuleSource.fromJson(
-          Map<String, dynamic>.from(entry as Map),
-        );
-        if (!ids.add(source.id)) {
-          result.add(RuleCandidate(null, '同一批次存在重复来源', source.name));
-          continue;
-        }
-        result.add(RuleCandidate(source, null, source.name));
-      } catch (error) {
-        final name = entry is Map
-            ? (entry['name'] ??
-                      entry['bookSourceName'] ??
-                      entry['ruleName'] ??
-                      '未命名来源')
-                  .toString()
-            : '无法识别的条目';
-        result.add(RuleCandidate(null, error.toString(), name));
-      }
-    }
-    return result;
+    return compute(_inspectRuleText, value);
   }
 
   Future<List<RuleCandidate>> inspectUrl(String rawUrl) async {
@@ -304,30 +233,34 @@ class JsonPluginStore extends ChangeNotifier {
         marketHash: marketHash,
       );
     }
-    if (next.length > 500) {
-      throw const FormatException('最多管理 500 个 JSON 来源，请先移除不用的来源');
-    }
     await _commit(next);
   });
-  Future<void> setEnabled(String id, bool enabled) => _serial(() async {
-    final old = _records[id];
-    if (old == null) return;
-    if (enabled && !old.rule.compatible) {
-      throw StateError(old.rule.issues.join(' · '));
-    }
-    await _commit({
-      ..._records,
-      id: JsonPluginRecord(
-        old.rule,
-        enabled: enabled,
-        origin: old.origin,
-        marketId: old.marketId,
-        marketVersion: old.marketVersion,
-        marketHash: old.marketHash,
-        updatedAt: old.updatedAt,
-      ),
-    });
-  });
+  Future<void> setEnabled(String id, bool enabled) =>
+      setEnabledMany([id], enabled);
+
+  Future<void> setEnabledMany(Iterable<String> ids, bool enabled) =>
+      _serial(() async {
+        final next = {..._records};
+        var changed = false;
+        for (final id in ids.toSet()) {
+          final old = next[id];
+          if (old == null || old.enabled == enabled) continue;
+          if (enabled && !old.rule.compatible) {
+            throw StateError(old.rule.issues.join(' · '));
+          }
+          changed = true;
+          next[id] = JsonPluginRecord(
+            old.rule,
+            enabled: enabled,
+            origin: old.origin,
+            marketId: old.marketId,
+            marketVersion: old.marketVersion,
+            marketHash: old.marketHash,
+            updatedAt: old.updatedAt,
+          );
+        }
+        if (changed) await _commit(next);
+      });
   Future<void> removeMarket(String marketId) => _serial(() async {
     final next = {..._records}..removeWhere((_, r) => r.marketId == marketId);
     await _commit(next);
@@ -344,14 +277,11 @@ class JsonPluginStore extends ChangeNotifier {
         .toList(),
   );
   Future<void> _commit(Map<String, JsonPluginRecord> next) async {
-    final contents = jsonEncode(next.values.map((r) => r.toJson()).toList());
-    if (utf8.encode(contents).length > maxBytes) {
-      throw const FormatException('来源设置超过 8 MiB');
-    }
+    final contents = await compute(_encodeRegistry, next.values.toList());
     final target = await _file();
     await target.parent.create(recursive: true);
     final pending = File('${target.path}.pending');
-    await pending.writeAsString(contents, flush: true);
+    await pending.writeAsBytes(contents, flush: true);
     await pending.rename(target.path);
     _records
       ..clear()
@@ -362,6 +292,7 @@ class JsonPluginStore extends ChangeNotifier {
   }
 
   void _apply() {
+    _snapshot = List.unmodifiable(_records.values);
     CrawlerEngine.instance.applyJsonPlugins(
       _records.values
           .where((r) => r.enabled && r.rule.compatible)
@@ -413,3 +344,88 @@ bool _publicAddress(InternetAddress address) {
       !(b[0] == 0xfe && (b[1] & 0xc0) == 0x80) &&
       !(b.take(10).every((v) => v == 0) && b[10] == 255 && b[11] == 255);
 }
+
+List<RuleCandidate> _inspectRuleText(String value) {
+  value = value.replaceFirst('\uFEFF', '');
+  if (utf8.encode(value).length > JsonPluginStore.maxBytes) {
+    throw const FormatException('JSON 文件超过 8 MiB');
+  }
+  if (value.trimLeft().startsWith('<')) {
+    final pre = html.parse(value).querySelector('pre');
+    if (pre == null) throw const FormatException('这是网页，请使用下载 JSON 的地址或本地文件');
+    value = pre.text;
+  }
+  final dynamic decoded;
+  try {
+    decoded = jsonDecode(value);
+  } catch (_) {
+    throw const FormatException('内容不是有效 JSON，请检查链接或文件');
+  }
+  final entries = decoded is List
+      ? decoded
+      : decoded is Map && decoded['sources'] is List
+      ? decoded['sources'] as List
+      : [decoded];
+  if (entries.isEmpty) throw const FormatException('来源列表为空');
+  final result = <RuleCandidate>[];
+  final ids = <String>{};
+  for (final entry in entries) {
+    try {
+      final source = RuleSource.fromJson(
+        Map<String, dynamic>.from(entry as Map),
+      );
+      if (!ids.add(source.id)) {
+        result.add(RuleCandidate(null, '同一批次存在重复来源', source.name));
+        continue;
+      }
+      result.add(RuleCandidate(source, null, source.name));
+    } catch (error) {
+      final name = entry is Map
+          ? (entry['name'] ??
+                    entry['bookSourceName'] ??
+                    entry['ruleName'] ??
+                    '未命名来源')
+                .toString()
+          : '无法识别的条目';
+      result.add(RuleCandidate(null, error.toString(), name));
+    }
+  }
+  return result;
+}
+
+(Map<String, JsonPluginRecord>, bool) _decodeRegistry(Uint8List data) {
+  final decoded = jsonDecode(utf8.decode(data)) as List;
+  final records = <String, JsonPluginRecord>{};
+  var damaged = false;
+  for (final raw in decoded) {
+    try {
+      final item = Map<String, dynamic>.from(raw as Map);
+      final rule = RuleSource.fromJson(
+        Map<String, dynamic>.from(item['rule'] as Map),
+      );
+      if (item['digest'] != rule.digest) {
+        throw const FormatException('规则散列发生变化');
+      }
+      final marketId = item['market_id'] as String? ?? '';
+      final marketVersion = item['market_version'] as int? ?? 0;
+      final marketHash = item['market_hash'] as String? ?? '';
+      JsonPluginStore._validateMarket(marketId, marketVersion, marketHash);
+      records[rule.id] = JsonPluginRecord(
+        rule,
+        enabled: item['enabled'] == true && rule.compatible,
+        origin: item['origin']?.toString() ?? '',
+        marketId: marketId,
+        marketVersion: marketVersion,
+        marketHash: marketHash,
+        updatedAt: DateTime.tryParse(item['updated_at']?.toString() ?? ''),
+      );
+    } catch (_) {
+      damaged = true;
+    }
+  }
+  return (records, damaged);
+}
+
+Uint8List _encodeRegistry(List<JsonPluginRecord> records) => Uint8List.fromList(
+  utf8.encode(jsonEncode(records.map((r) => r.toJson()).toList())),
+);

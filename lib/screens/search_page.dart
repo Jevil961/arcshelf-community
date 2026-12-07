@@ -1,3 +1,5 @@
+import '../widgets/source_picker.dart';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -20,6 +22,7 @@ class SearchPage extends StatefulWidget {
 class _SearchPageState extends State<SearchPage> {
   final _ctrl = TextEditingController();
   final _focus = FocusNode();
+  String? _searchSourceId;
 
   @override
   void initState() {
@@ -57,7 +60,7 @@ class _SearchPageState extends State<SearchPage> {
     _focus.unfocus();
     await session.addSearchHistory(t);
     if (!mounted) return;
-    await store.search(t);
+    await store.search(t, sourceId: _searchSourceId);
     if (mounted) setState(() {});
   }
 
@@ -167,6 +170,56 @@ class _SearchPageState extends State<SearchPage> {
                   onPressed: () => _doSearch(_ctrl.text),
                   child: const Text('搜索'),
                 ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextButton.icon(
+                    icon: const Icon(Icons.filter_list_rounded, size: 18),
+                    label: Text(
+                      _searchSourceId == null
+                          ? '全部已启用来源'
+                          : store.sources
+                                    .where((s) => s.id == _searchSourceId)
+                                    .firstOrNull
+                                    ?.name ??
+                                '选择搜索来源',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onPressed: () async {
+                      final choice = await showSourcePicker(
+                        context: context,
+                        sources: store.sources
+                            .where(
+                              (s) =>
+                                  s.ready && s.capabilities.contains('search'),
+                            )
+                            .toList(),
+                        title: '搜索范围',
+                        selectedId: _searchSourceId ?? 'auto',
+                        automaticLabel: '全部已启用来源',
+                        automaticDescription: '分批搜索，结果陆续显示；可以随时停止',
+                      );
+                      if (!mounted || choice == null) return;
+                      setState(
+                        () =>
+                            _searchSourceId = choice == 'auto' ? null : choice,
+                      );
+                      if (_ctrl.text.trim().isNotEmpty) _doSearch(_ctrl.text);
+                    },
+                  ),
+                ),
+                if (store.searching)
+                  TextButton.icon(
+                    onPressed: store.stopSearch,
+                    icon: const Icon(Icons.stop_circle_outlined, size: 18),
+                    label: const Text('停止'),
+                  ),
               ],
             ),
           ),

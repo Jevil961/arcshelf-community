@@ -27,10 +27,11 @@ class RuleSource {
   final Map<String, dynamic> search, explore, info, toc, content;
   final Map<String, String> headers;
   final List<String> issues;
-  String get id =>
+  late final String id =
       'json_${sha256.convert(utf8.encode(original['id']?.toString() ?? '$format:$baseUrl')).toString().substring(0, 40)}';
-  String get digest =>
-      sha256.convert(utf8.encode(jsonEncode(original))).toString();
+  late final String digest = sha256
+      .convert(utf8.encode(jsonEncode(original)))
+      .toString();
   bool get compatible => issues.isEmpty;
   bool get legacyHttp => Uri.parse(baseUrl).scheme == 'http';
   String get author =>
@@ -216,7 +217,9 @@ class RuleSource {
     );
   }
 
-  SourceDefinition definition() => SourceDefinition(
+  SourceDefinition definition() => _definition;
+
+  late final SourceDefinition _definition = SourceDefinition(
     id: id,
     name: name,
     contentType: type,
