@@ -1,11 +1,24 @@
-import 'dart:typed_data';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
 
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import '../stores/feature_plugin_store.dart';
+import 'feature_plugins_page.dart';
+
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/plugin_discovery.dart';
+import '../services/plugin_feedback.dart';
+import '../widgets/plugin_use_actions.dart';
+import '../widgets/plugin_layout.dart';
+import '../models/interface_theme.dart';
 import '../stores/apk_plugin_store.dart';
 import '../stores/json_plugin_store.dart';
+import '../stores/theme_extension_store.dart';
+import 'theme_extensions_page.dart';
 import 'apk_plugin_market_page.dart';
 import 'plugin_repositories_page.dart';
 
@@ -15,10 +28,14 @@ class PluginDiscoveryPage extends StatefulWidget {
     this.client,
     this.apkStore,
     this.jsonStore,
+    this.themeStore,
+    this.initialTab = 0,
   });
   final PluginDiscoveryClient? client;
   final ApkPluginStore? apkStore;
   final JsonPluginStore? jsonStore;
+  final ThemeExtensionStore? themeStore;
+  final int initialTab;
   @override
   State<PluginDiscoveryPage> createState() => _PluginDiscoveryPageState();
 }
@@ -27,6 +44,7 @@ class _PluginDiscoveryPageState extends State<PluginDiscoveryPage> {
   late final client = widget.client ?? PluginDiscoveryClient();
   late final apk = widget.apkStore ?? ApkPluginStore.instance;
   late final json = widget.jsonStore ?? JsonPluginStore.instance;
+  late final themes = widget.themeStore ?? ThemeExtensionStore.instance;
   final _scroll = ScrollController();
   final _search = TextEditingController();
   final _entries = <DiscoveredPlugin>[];
@@ -38,6 +56,7 @@ class _PluginDiscoveryPageState extends State<PluginDiscoveryPage> {
   @override
   void initState() {
     super.initState();
+    _tab = widget.initialTab == 1 ? 1 : 0;
     _scroll.addListener(() {
       if (_scroll.position.extentAfter < 450 &&
           _tab == 0 &&
@@ -46,6 +65,7 @@ class _PluginDiscoveryPageState extends State<PluginDiscoveryPage> {
         _load();
       }
     });
+    themes.start();
     _load(reset: true);
   }
 
@@ -106,6 +126,7 @@ class _PluginDiscoveryPageState extends State<PluginDiscoveryPage> {
         client: client,
         apkStore: apk,
         jsonStore: json,
+        themeStore: themes,
       ),
     ),
   );
@@ -120,83 +141,87 @@ class _PluginDiscoveryPageState extends State<PluginDiscoveryPage> {
     ),
   );
 
+  Future<void> _developer() => showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    useSafeArea: true,
+    isScrollControlled: true,
+    builder: (sheet) => SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(24, 8, 24, 28),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('开发与发布', style: Theme.of(sheet).textTheme.titleLarge),
+          const SizedBox(height: 12),
+          const Text(
+            '在自己的 GitHub 仓库发布来源 APK、JSON 书源／图源或主题，并添加 arcshelf-plugin 标签。市场按作者资料发现插件，无需集中投稿。',
+          ),
+          const SizedBox(height: 18),
+          FilledButton.icon(
+            onPressed: () => _open(sheet, pluginDiscoveryGuide),
+            icon: const Icon(Icons.code_rounded),
+            label: const Text('查看开发与发布指南'),
+          ),
+          const SizedBox(height: 14),
+          const Text('作者保管自己的签名并维护插件。市场收录不代表人工审核。'),
+        ],
+      ),
+    ),
+  );
+
   Widget _card(DiscoveredPlugin p) {
     final cs = Theme.of(context).colorScheme;
-    final version = _installedVersion(p, apk, json);
+    final version = _installedVersion(p, apk, json, themes);
     final label = version == null
         ? '查看'
         : version < p.versionCode
         ? '更新'
         : '已安装';
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: 8),
       child: Material(
         color: cs.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(22),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () => _details(p),
-          child: Padding(
-            padding: const EdgeInsets.all(17),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _MarketIcon(bytes: p.icon, kind: p.kind),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            p.name,
-                            style: const TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            p.author,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: cs.onSurfaceVariant,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 13),
-                Text(
-                  p.summary,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(height: 1.55, color: cs.onSurfaceVariant),
-                ),
-                const SizedBox(height: 13),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    _Tag(p.kind.toUpperCase()),
-                    _Tag(_types(p)),
-                    _Tag('v${p.versionName}'),
-                    TextButton(
-                      onPressed: () => _details(p),
-                      child: Text(label),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(
+            InterfaceTheme.of(context).radius,
           ),
+          side: BorderSide(color: cs.outlineVariant.withValues(alpha: .15)),
+        ),
+        child: ListTile(
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 5,
+          ),
+          leading: _MarketIcon(bytes: p.icon, kind: p.kind, size: 44),
+          title: Text(
+            p.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+          ),
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${_types(p)} · ${p.author} · ${p.versionName}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+              ),
+              Text(
+                p.summary,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+              ),
+            ],
+          ),
+          trailing: TextButton(
+            onPressed: () => _details(p),
+            child: Text(label),
+          ),
+          onTap: () => _details(p),
         ),
       ),
     );
@@ -220,12 +245,25 @@ class _PluginDiscoveryPageState extends State<PluginDiscoveryPage> {
             contentPadding: EdgeInsets.zero,
             leading: _MarketIcon(bytes: p.icon, kind: 'apk', size: 40),
             title: Text(p.descriptor.name),
-            subtitle: Text('v${p.versionName}'),
-            trailing: TextButton(
-              onPressed: _manageApk,
-              child: const Text('管理'),
+            subtitle: Text(
+              'v${p.versionName} · ${apk.usable(p) ? '已启用' : '待启用'}',
+            ),
+            trailing: PluginUseButton(store: apk, plugin: p, compact: true),
+            onTap: _manageApk,
+          ),
+        const Divider(height: 36),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.palette_outlined),
+          title: const Text('主题与阅读外观'),
+          subtitle: Text('${themes.records.length} 个主题 · 预览、启用与移除'),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => ThemeExtensionsPage(store: themes),
             ),
           ),
+        ),
         const Divider(height: 36),
         const Text(
           'JSON 来源',
@@ -305,15 +343,32 @@ class _PluginDiscoveryPageState extends State<PluginDiscoveryPage> {
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-    animation: Listenable.merge([apk, json]),
+    animation: Listenable.merge([
+      apk,
+      json,
+      themes,
+      FeaturePluginStore.instance,
+    ]),
     builder: (context, _) {
       final cs = Theme.of(context).colorScheme;
       final entries = _entries
           .where(
             (p) =>
                 (_type == '全部' ||
-                    p.types.contains(_type == '漫画' ? 'comic' : 'novel')) &&
-                (_format == '全部' || p.kind == _format.toLowerCase()),
+                    (_type == '功能'
+                        ? p.kind == 'feature'
+                        : _type == '主题'
+                        ? p.kind == 'theme'
+                        : p.types.contains(
+                            _type == '漫画' ? 'comic' : 'novel',
+                          ))) &&
+                (_format == '全部' ||
+                    p.kind ==
+                        (_format == '功能'
+                            ? 'feature'
+                            : _format == '主题'
+                            ? 'theme'
+                            : _format.toLowerCase())),
           )
           .toList();
       return Scaffold(
@@ -321,14 +376,20 @@ class _PluginDiscoveryPageState extends State<PluginDiscoveryPage> {
           title: const Text('插件市场'),
           actions: [
             IconButton(
-              tooltip: '插件仓库',
-              onPressed: _repositories,
-              icon: const Icon(Icons.inventory_2_outlined),
-            ),
-            IconButton(
               tooltip: '刷新市场',
               onPressed: _loading ? null : _refresh,
               icon: const Icon(Icons.refresh_rounded),
+            ),
+            PopupMenuButton<String>(
+              tooltip: '更多',
+              onSelected: (value) {
+                if (value == 'repositories') _repositories();
+                if (value == 'developer') _developer();
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'repositories', child: Text('插件仓库')),
+                PopupMenuItem(value: 'developer', child: Text('开发与发布')),
+              ],
             ),
           ],
         ),
@@ -342,32 +403,17 @@ class _PluginDiscoveryPageState extends State<PluginDiscoveryPage> {
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
                 children: [
-                  const Text(
-                    '为阅读增添可能',
-                    style: TextStyle(
-                      fontSize: 30,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -1,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    '发现独立作者的漫画与小说插件',
-                    style: TextStyle(color: cs.onSurfaceVariant, height: 1.6),
-                  ),
-                  const SizedBox(height: 24),
                   SegmentedButton<int>(
                     showSelectedIcon: false,
                     segments: const [
                       ButtonSegment(value: 0, label: Text('发现')),
                       ButtonSegment(value: 1, label: Text('已安装')),
-                      ButtonSegment(value: 2, label: Text('开发者')),
                     ],
                     selected: {_tab},
                     onSelectionChanged: (value) =>
                         setState(() => _tab = value.first),
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 16),
                   if (_tab == 0) ...[
                     TextField(
                       controller: _search,
@@ -376,23 +422,21 @@ class _PluginDiscoveryPageState extends State<PluginDiscoveryPage> {
                         _query = _search.text.trim();
                         _load(reset: true);
                       },
-                      decoration: InputDecoration(
-                        hintText: '搜索插件、作者或关键词',
-                        prefixIcon: const Icon(Icons.search_rounded),
-                        suffixIcon: IconButton(
+                      style: const TextStyle(fontSize: 14),
+                      decoration: pluginSearchDecoration(
+                        context,
+                        hint: '搜索插件、作者或关键词',
+                        suffix: IconButton(
                           tooltip: '搜索',
-                          icon: const Icon(Icons.arrow_forward_rounded),
+                          icon: const Icon(
+                            Icons.arrow_forward_rounded,
+                            size: 20,
+                          ),
                           onPressed: () {
                             FocusScope.of(context).unfocus();
                             _query = _search.text.trim();
                             _load(reset: true);
                           },
-                        ),
-                        filled: true,
-                        fillColor: cs.surfaceContainerLow,
-                        border: OutlineInputBorder(
-                          borderSide: BorderSide.none,
-                          borderRadius: BorderRadius.circular(16),
                         ),
                       ),
                     ),
@@ -401,17 +445,17 @@ class _PluginDiscoveryPageState extends State<PluginDiscoveryPage> {
                       spacing: 8,
                       runSpacing: 6,
                       children: [
-                        for (final type in ['全部', '漫画', '小说'])
-                          ChoiceChip(
-                            label: Text(type),
+                        for (final type in ['全部', '漫画', '小说', '主题', '功能'])
+                          PluginFilterChip(
+                            label: type,
                             selected: _type == type,
-                            onSelected: (_) => setState(() => _type = type),
+                            onSelected: () => setState(() => _type = type),
                           ),
                         DropdownButton<String>(
                           value: _format,
                           underline: const SizedBox.shrink(),
                           items: [
-                            for (final f in ['全部', 'APK', 'JSON'])
+                            for (final f in ['全部', 'APK', 'JSON', '主题', '功能'])
                               DropdownMenuItem(
                                 value: f,
                                 child: Text(f == '全部' ? '所有格式' : f),
@@ -448,7 +492,7 @@ class _PluginDiscoveryPageState extends State<PluginDiscoveryPage> {
                         color: cs.onSurfaceVariant,
                       ),
                     ),
-                    const SizedBox(height: 18),
+                    const SizedBox(height: 10),
                     if (_error != null) ...[
                       Text(_error!, style: TextStyle(color: cs.error)),
                       TextButton(
@@ -506,32 +550,7 @@ class _PluginDiscoveryPageState extends State<PluginDiscoveryPage> {
                       label: const Text('浏览已添加的仓库'),
                     ),
                   ] else if (_tab == 1)
-                    _installed()
-                  else ...[
-                    const Text(
-                      '写一个插件，分享你的发现',
-                      style: TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    const Text(
-                      '在自己的 GitHub 仓库发布 APK 或 JSON，填写展示资料并添加 arcshelf-plugin 标签。市场会自动发现，无需向 ArcShelf 投稿。',
-                      style: TextStyle(height: 1.8),
-                    ),
-                    const SizedBox(height: 20),
-                    FilledButton.icon(
-                      onPressed: () => _open(context, pluginDiscoveryGuide),
-                      icon: const Icon(Icons.code_rounded),
-                      label: const Text('查看发布指南与模板'),
-                    ),
-                    const SizedBox(height: 14),
-                    const Text(
-                      '作者保管自己的签名。资料和插件由作者维护，市场收录不代表人工审核。',
-                      style: TextStyle(height: 1.7),
-                    ),
-                  ],
+                    _installed(),
                 ],
               ),
             ),
@@ -549,11 +568,13 @@ class PluginDiscoveryDetailPage extends StatefulWidget {
     required this.client,
     required this.apkStore,
     required this.jsonStore,
+    this.themeStore,
   });
   final DiscoveredPlugin plugin;
   final PluginDiscoveryClient client;
   final ApkPluginStore apkStore;
   final JsonPluginStore jsonStore;
+  final ThemeExtensionStore? themeStore;
   @override
   State<PluginDiscoveryDetailPage> createState() =>
       _PluginDiscoveryDetailPageState();
@@ -562,6 +583,7 @@ class PluginDiscoveryDetailPage extends StatefulWidget {
 class _PluginDiscoveryDetailPageState extends State<PluginDiscoveryDetailPage> {
   bool _busy = false;
   String? _error;
+  late final themes = widget.themeStore ?? ThemeExtensionStore.instance;
   late final _shots = {
     for (final url in widget.plugin.screenshots)
       url: widget.client.screenshot(widget.plugin, url),
@@ -575,8 +597,22 @@ class _PluginDiscoveryDetailPageState extends State<PluginDiscoveryDetailPage> {
       _error = null;
     });
     try {
-      if (p.kind == 'apk') {
+      if (p.kind == 'feature') {
+        final store = FeaturePluginStore.instance;
+        final plugin = await store.download(
+          id: p.identity,
+          url: p.downloadUrl,
+          hash: p.fileHash,
+          size: p.fileSize,
+          package: p.package,
+          certificate: p.json['certificate_sha256'] as String,
+          version: p.versionCode,
+        );
+        if (mounted) await confirmFeatureInstall(context, plugin);
+      } else if (p.kind == 'apk') {
         await _apk();
+      } else if (p.kind == 'theme') {
+        await _theme();
       } else {
         await _json();
       }
@@ -589,8 +625,22 @@ class _PluginDiscoveryDetailPageState extends State<PluginDiscoveryDetailPage> {
 
   Future<void> _apk() async {
     final store = widget.apkStore;
-    final descriptor = await store.repositories.prepare(p.repositoryUrl);
-    final preview = await store.repositories.inspect(descriptor);
+    final descriptor = await store.repositories.prepare(
+      p.repositoryUrl,
+      preferCached: true,
+    );
+    var preview = await store.repositories.inspect(
+      descriptor,
+      preferCached: true,
+    );
+    if (!preview.plugins.any(
+      (v) =>
+          v.package == p.package &&
+          v.versionCode == p.versionCode &&
+          v.versionName == p.versionName,
+    )) {
+      preview = await store.repositories.inspect(descriptor);
+    }
     final candidate = preview.plugins
         .where((v) => v.package == p.package)
         .firstOrNull;
@@ -637,11 +687,7 @@ class _PluginDiscoveryDetailPageState extends State<PluginDiscoveryDetailPage> {
       ),
     );
     if (yes != true || !mounted) return;
-    if (store.repositories.byId(descriptor.id) == null) {
-      await store.repositories.add(descriptor);
-    } else {
-      await store.repositories.refresh();
-    }
+    await store.repositories.acceptPreview(descriptor, preview);
     final repo = store.repositories.byId(descriptor.id);
     if (repo?.ready != true) throw const FormatException('此作者仓库已停用，请在仓库管理中启用');
     final entry = store.repositories.fromRepository(descriptor.id, p.package);
@@ -652,6 +698,60 @@ class _PluginDiscoveryDetailPageState extends State<PluginDiscoveryDetailPage> {
       throw const FormatException('插件在确认后发生变化，请重新查看');
     }
     await store.installFromMarket(entry);
+    if (mounted)
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('完成系统安装后，点击「打开漫画」或「打开小说」即可阅读')),
+      );
+  }
+
+  Future<void> _theme() async {
+    final bytes = await widget.client.uiPackageBytes(p);
+    final packaged = bytes.length > 1 && bytes[0] == 0x50 && bytes[1] == 0x4b;
+    final text = packaged ? null : utf8.decode(bytes);
+    final theme = packaged
+        ? await themes.previewPackage(bytes)
+        : await themes.previewDocument(text!);
+    if (theme.id != p.id ||
+        theme.versionCode != p.versionCode ||
+        theme.versionName != p.versionName ||
+        theme.minHostBuild != p.minHostBuild ||
+        theme.name != p.name ||
+        theme.author != p.author ||
+        theme.license != p.license ||
+        theme.hasReader != p.capabilities.contains('reader_theme') ||
+        (theme.interface != null) !=
+            p.capabilities.contains('interface_layout')) {
+      throw const FormatException('主题文件与市场资料不一致，请刷新市场');
+    }
+    if (!mounted) return;
+    final yes = await showThemeExtensionPreview(
+      context,
+      theme,
+      actionLabel: '安装主题',
+    );
+    if (yes != true) return;
+    if (packaged) {
+      await themes.installPackage(
+        bytes,
+        publisher: p.identity,
+        expectedHash: p.fileHash,
+        expectedId: p.id,
+        expectedVersion: p.versionCode,
+        expectedMinBuild: p.minHostBuild,
+      );
+    } else {
+      await themes.install(
+        text!,
+        publisher: p.identity,
+        expectedHash: p.fileHash,
+        expectedId: p.id,
+        expectedVersion: p.versionCode,
+        expectedMinBuild: p.minHostBuild,
+      );
+    }
+    if (mounted)
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('主题已安装，在主题管理中启用即可应用')));
   }
 
   Future<void> _json() async {
@@ -745,12 +845,38 @@ class _PluginDiscoveryDetailPageState extends State<PluginDiscoveryDetailPage> {
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-    animation: Listenable.merge([widget.apkStore, widget.jsonStore]),
+    animation: Listenable.merge([
+      widget.apkStore,
+      widget.jsonStore,
+      themes,
+      FeaturePluginStore.instance,
+    ]),
     builder: (context, _) {
       final cs = Theme.of(context).colorScheme;
-      final installed = _installedVersion(p, widget.apkStore, widget.jsonStore);
-      final compatible = p.minHostBuild <= widget.apkStore.clientBuild;
-      final progress = widget.apkStore.progress[p.package];
+      final installed = _installedVersion(
+        p,
+        widget.apkStore,
+        widget.jsonStore,
+        themes,
+      );
+      final platformCompatible = p.platforms.contains(
+        defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android',
+      );
+      final compatible =
+          platformCompatible &&
+          p.minHostBuild <=
+              (p.kind == 'theme'
+                  ? themes.clientBuild
+                  : widget.apkStore.clientBuild);
+      final progress = p.kind == 'feature'
+          ? FeaturePluginStore.instance.downloads[p.identity]
+          : widget.apkStore.progress[p.package];
+      final installedApk = p.kind == 'apk'
+          ? widget.apkStore.installed
+                .where((v) => v.package == p.package)
+                .firstOrNull
+          : null;
+      final canOpen = installedApk != null;
       return Scaffold(
         appBar: AppBar(title: const Text('插件详情')),
         body: Center(
@@ -782,45 +908,162 @@ class _PluginDiscoveryDetailPageState extends State<PluginDiscoveryDetailPage> {
                     _Tag(p.kind.toUpperCase()),
                     _Tag(_types(p)),
                     _Tag('v${p.versionName}'),
+                    _Tag(
+                      p.platforms
+                          .map((v) => v == 'ios' ? 'iOS' : 'Android')
+                          .join(' / '),
+                    ),
                     const _Tag('作者自主发布'),
                     if (installed != null) const _Tag('已安装'),
                   ],
                 ),
                 const SizedBox(height: 24),
-                FilledButton.icon(
-                  onPressed: _busy || !compatible ? null : _install,
-                  icon: _busy
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.download_rounded),
-                  label: Text(
-                    !compatible
-                        ? '需升级 ArcShelf'
-                        : _busy
-                        ? '正在处理'
-                        : installed == null
-                        ? '下载安装'
-                        : installed < p.versionCode
-                        ? '更新插件'
-                        : '重新安装',
+                if (p.kind == 'feature' && installed != null) ...[
+                  FilledButton.tonalIcon(
+                    onPressed: () => context.push('/features'),
+                    icon: const Icon(Icons.extension_outlined),
+                    label: const Text('打开功能扩展'),
                   ),
-                ),
+                  const SizedBox(height: 12),
+                ],
+                if (installedApk != null) ...[
+                  PluginUseButton(store: widget.apkStore, plugin: installedApk),
+                  const SizedBox(height: 10),
+                  Text(
+                    '已安装 v${installedApk.versionName} · ${widget.apkStore.usable(installedApk) ? '已启用' : '首次使用需启用'}',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                if (!canOpen)
+                  FilledButton.icon(
+                    onPressed: _busy || !compatible ? null : _install,
+                    icon: _busy
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.download_rounded),
+                    label: Text(
+                      !compatible
+                          ? (platformCompatible ? '需升级 ArcShelf' : '不支持当前平台')
+                          : _busy
+                          ? '正在处理'
+                          : installed == null
+                          ? '下载安装'
+                          : installed < p.versionCode
+                          ? '更新插件'
+                          : '重新安装',
+                    ),
+                  ),
+                if (canOpen)
+                  OutlinedButton.icon(
+                    onPressed: _busy || !compatible ? null : _install,
+                    icon: _busy
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.system_update_alt_rounded),
+                    label: Text(
+                      _busy
+                          ? '正在准备更新'
+                          : installed! < p.versionCode
+                          ? '更新至 v${p.versionName}'
+                          : '重新安装 v${p.versionName}',
+                    ),
+                  ),
+                if (p.kind == 'theme' && installed != null)
+                  TextButton.icon(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => ThemeExtensionsPage(store: themes),
+                      ),
+                    ),
+                    icon: const Icon(Icons.palette_outlined),
+                    label: const Text('管理与启用主题'),
+                  ),
                 if (progress != null) ...[
                   const SizedBox(height: 12),
                   LinearProgressIndicator(value: progress),
                   TextButton(
-                    onPressed: () => widget.apkStore.cancelDownload(p.package),
+                    onPressed: () => p.kind == 'feature'
+                        ? FeaturePluginStore.instance.cancelDownload(p.identity)
+                        : widget.apkStore.cancelDownload(p.package),
                     child: const Text('取消下载'),
                   ),
                 ],
                 if (_error != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 14),
-                    child: Text(_error!, style: TextStyle(color: cs.error)),
+                    child: Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: cs.errorContainer.withValues(alpha: .4),
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _error!,
+                            style: TextStyle(
+                              color: cs.onErrorContainer,
+                              height: 1.5,
+                            ),
+                          ),
+                          if (installedApk != null)
+                            const Padding(
+                              padding: EdgeInsets.only(top: 8),
+                              child: Text(
+                                '更新未完成，已安装的插件没有被移除。可点击上方入口启用或继续使用。',
+                                style: TextStyle(fontSize: 13, height: 1.5),
+                              ),
+                            ),
+                          TextButton.icon(
+                            onPressed: _busy ? null : _install,
+                            icon: const Icon(Icons.refresh_rounded),
+                            label: const Text('重试下载'),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
+                if (p.kind == 'apk') ...[
+                  const SizedBox(height: 20),
+                  Container(
+                    padding: const EdgeInsets.all(18),
+                    decoration: BoxDecoration(
+                      color: cs.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: const Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '装好后，直接在这里阅读',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 16,
+                          ),
+                        ),
+                        SizedBox(height: 10),
+                        Text(
+                          '1  完成 Android 系统安装\n2  回到本页，点击启用并打开\n3  在发现页浏览，或搜索想看的作品',
+                          style: TextStyle(height: 1.8, fontSize: 14),
+                        ),
+                        SizedBox(height: 8),
+                        Text(
+                          '无需另外打开插件 APP。启用后，漫画和小说仍使用 ArcShelf 的书库、收藏与阅读器。',
+                          style: TextStyle(height: 1.6, fontSize: 13),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 22),
                 Wrap(
                   spacing: 10,
@@ -920,7 +1163,14 @@ int? _installedVersion(
   DiscoveredPlugin p,
   ApkPluginStore apk,
   JsonPluginStore json,
+  ThemeExtensionStore themes,
 ) {
+  if (p.kind == 'feature')
+    return FeaturePluginStore.instance.find(p.package)?.version;
+  if (p.kind == 'theme') {
+    final record = themes.find(p.id);
+    return record?.publisher == p.identity ? record?.theme.versionCode : null;
+  }
   if (p.kind == 'apk') {
     return apk.installed
         .where((v) => v.package == p.package)
@@ -933,11 +1183,12 @@ int? _installedVersion(
   return versions.isEmpty ? null : versions.reduce((a, b) => a > b ? a : b);
 }
 
-String _types(DiscoveredPlugin p) =>
-    p.types.map((v) => v == 'comic' ? '漫画' : '小说').join(' · ');
-String _errorText(Object e) => e is FormatException
-    ? e.message
-    : e.toString().replaceFirst('Bad state: ', '');
+String _types(DiscoveredPlugin p) => p.kind == 'feature'
+    ? '功能工具'
+    : p.kind == 'theme'
+    ? '主题外观'
+    : p.types.map((v) => v == 'comic' ? '漫画' : '小说').join(' · ');
+String _errorText(Object e) => pluginErrorText(e);
 Future<void> _open(BuildContext context, String url) async {
   if (!await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication) &&
       context.mounted) {
@@ -978,7 +1229,11 @@ class _MarketIcon extends StatelessWidget {
         borderRadius: BorderRadius.circular(size * .25),
       ),
       child: Icon(
-        kind == 'apk' ? Icons.extension_rounded : Icons.data_object_rounded,
+        kind == 'theme'
+            ? Icons.palette_rounded
+            : kind == 'apk'
+            ? Icons.extension_rounded
+            : Icons.data_object_rounded,
         size: size * .48,
         color: cs.onPrimaryContainer,
       ),

@@ -20,6 +20,10 @@ public abstract class SourcePluginService extends Service {
             new ArrayBlockingQueue<>(16), new ThreadPoolExecutor.AbortPolicy());
     private final Map<String, FutureTask<Void>> jobs = new ConcurrentHashMap<>();
     private final ThreadLocal<String> prefix = new ThreadLocal<>();
+    private final ThreadLocal<Integer> requestUid = new ThreadLocal<>();
+    /** UID of the current IPC caller, including on the SDK's worker thread. */
+    protected final int callingHostUid() { Integer uid = requestUid.get(); if (uid == null) throw new SecurityException("No active caller"); return uid; }
+    protected int maxRequestChars() { return 16384; }
     { workers.allowCoreThreadTimeOut(true); }
 
     /** Provider transport reuses the same source implementation in its own APK process. */
@@ -27,7 +31,7 @@ public abstract class SourcePluginService extends Service {
     public final ParcelFileDescriptor openProviderRequest(String request, android.os.CancellationSignal signal) throws Exception {
         int uid = android.os.Binder.getCallingUid();
         verifyHost(uid);
-        if (request == null || request.length() > 16384) throw new IllegalArgumentException("Request too large");
+        if (request == null || request.length() > maxRequestChars()) throw new IllegalArgumentException("Request too large");
         prefix.set(uid + ":");
         String id = new JSONObject(request).getString("request_id");
         ParcelFileDescriptor fd = binder.execute(request);
@@ -75,12 +79,16 @@ public abstract class SourcePluginService extends Service {
             String requestId = request.getString("request_id");
             if (!requestId.matches("[a-zA-Z0-9-]{1,64}")) throw new IllegalArgumentException("Invalid request id");
             String key = prefix.get() + requestId;
+            final int uid = Integer.parseInt(prefix.get().replace(":", ""));
             ParcelFileDescriptor[] pipe = ParcelFileDescriptor.createReliablePipe();
             FutureTask<Void> task = new FutureTask<Void>(() -> {
                 try (ParcelFileDescriptor.AutoCloseOutputStream out = new ParcelFileDescriptor.AutoCloseOutputStream(pipe[1])) {
                     JSONObject envelope = new JSONObject();
                     try {
-                        Object result = executeRequest(request.getString("source"), request.getString("method"), request.optJSONObject("args"));
+                        requestUid.set(uid);
+                        Object result;
+                        try { result = executeRequest(request.getString("source"), request.getString("method"), request.optJSONObject("args")); }
+                        finally { requestUid.remove(); }
                         envelope.put("ok", true).put("data", result);
                     } catch (Exception e) {
                         envelope.put("ok", false).put("error", e.getMessage() == null ? "插件请求失败" : e.getMessage());

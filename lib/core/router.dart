@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../models/models.dart';
+import '../models/feature_plugin.dart';
+import '../screens/feature_plugins_page.dart';
 import 'reader_route_data.dart';
 import 'page_visibility.dart';
 import 'session.dart';
@@ -14,6 +16,9 @@ import '../screens/downloads_page.dart';
 import '../screens/work_detail_screen.dart';
 import '../screens/reader_screen.dart';
 import '../screens/settings_screen.dart';
+import '../screens/storage_location_page.dart';
+import '../screens/webdav_pages.dart';
+import '../screens/theme_extensions_page.dart';
 import '../screens/app_update_page.dart';
 import '../screens/storage_management_page.dart';
 import '../screens/immersive_home.dart';
@@ -82,21 +87,48 @@ GoRouter createAppRouter() => GoRouter(
   observers: [appPageObserver],
   routes: [
     GoRoute(
+      path: '/features',
+      builder: (c, s) => FeaturePluginsPage(
+        invocation: s.extra is FeatureInvocation
+            ? s.extra as FeatureInvocation
+            : const FeatureInvocation(),
+      ),
+    ),
+    GoRoute(
       path: '/search',
       builder: (c, s) => ReadingBackdrop(
         search: true,
-        child: SearchPage(initialQuery: s.uri.queryParameters['q']),
+        child: SearchPage(
+          initialQuery: s.uri.queryParameters['q'],
+          initialSource: s.uri.queryParameters['source'],
+        ),
       ),
     ),
     GoRoute(path: '/offline', builder: (c, s) => const OfflineLibraryPage()),
     GoRoute(path: '/downloads', builder: (c, s) => const DownloadsPage()),
     GoRoute(path: '/storage', builder: (c, s) => const StorageManagementPage()),
     GoRoute(path: '/settings', builder: (c, s) => const SettingsScreen()),
+    GoRoute(
+      path: '/settings/:section',
+      builder: (c, s) => SettingsScreen(section: s.pathParameters['section']),
+    ),
+    GoRoute(
+      path: '/storage/location',
+      builder: (c, s) => const StorageLocationPage(),
+    ),
+    GoRoute(path: '/webdav', builder: (c, s) => const WebDavPage()),
+    GoRoute(path: '/sync', builder: (c, s) => const WebDavSyncPage()),
+    GoRoute(
+      path: '/plugins/themes',
+      builder: (c, s) => const ThemeExtensionsPage(),
+    ),
     GoRoute(path: '/updates', builder: (c, s) => const AppUpdatePage()),
     GoRoute(path: '/help', builder: (c, s) => const CommunityHelpPage()),
     GoRoute(
       path: '/plugins/apk',
-      builder: (c, s) => const PluginDiscoveryPage(),
+      builder: (c, s) => PluginDiscoveryPage(
+        initialTab: s.uri.queryParameters['tab'] == 'installed' ? 1 : 0,
+      ),
     ),
     GoRoute(
       path: '/plugins/repositories',
@@ -105,6 +137,13 @@ GoRouter createAppRouter() => GoRouter(
     ),
     GoRoute(path: '/plugins/builtin', redirect: (c, s) => '/plugins'),
     GoRoute(path: '/explore', builder: (c, s) => const LibraryPage()),
+    GoRoute(
+      path: '/browse',
+      redirect: (c, s) => Uri(
+        path: '/explore',
+        queryParameters: s.uri.queryParameters,
+      ).toString(),
+    ),
     StatefulShellRoute.indexedStack(
       builder: (c, s, shell) => MainShell(navigationShell: shell),
       branches: [
@@ -138,7 +177,7 @@ GoRouter createAppRouter() => GoRouter(
           routes: [
             GoRoute(
               path: '/account',
-              builder: (c, s) => const CommunitySpacePage(),
+              builder: (c, s) => const SettingsScreen(home: true),
             ),
           ],
         ),

@@ -73,7 +73,9 @@ class MainActivity : FlutterActivity() {
     private var downloadChannel: MethodChannel? = null
     private var pendingNotificationPermissionResult: MethodChannel.Result? = null
     private var sourcePlugins: SourcePluginChannel? = null
+    private var featurePlugins: SourcePluginChannel? = null
     private var localBooks: LocalBookChannel? = null
+    private var documentStorage: DocumentStorageChannel? = null
 
     override fun provideFlutterEngine(context: Context): FlutterEngine? =
         FlutterEngineCache.getInstance().get(ENGINE_ID)
@@ -87,8 +89,13 @@ class MainActivity : FlutterActivity() {
         if (ruleScripts == null) ruleScripts = RuleScriptChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         sourcePlugins?.close()
         sourcePlugins = SourcePluginChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+        featurePlugins?.close()
+        featurePlugins = SourcePluginChannel(this, flutterEngine.dartExecutor.binaryMessenger, true)
         localBooks?.close()
         localBooks = LocalBookChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+        documentStorage?.close()
+        documentStorage = DocumentStorageChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+        BackupScheduler.attach(applicationContext, flutterEngine)
 
         volumeChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
@@ -354,6 +361,7 @@ class MainActivity : FlutterActivity() {
             "batteryPercent" to batteryPercent,
             "charging" to charging,
             "availableBytes" to availableBytes,
+            "lowRam" to (getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager).isLowRamDevice,
         )
     }
 
@@ -373,6 +381,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        featurePlugins?.close()
         sourcePlugins?.close()
         localBooks?.close()
         captureVolumeKeys = false
@@ -530,7 +539,9 @@ class MainActivity : FlutterActivity() {
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (documentStorage?.onActivityResult(requestCode, resultCode, data) == true) return
         if (localBooks?.onActivityResult(requestCode, resultCode, data) == true) return
+        if (featurePlugins?.onActivityResult(requestCode, resultCode, data) == true) return
         if (sourcePlugins?.onActivityResult(requestCode, resultCode, data) == true) return
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQUEST_PICK_APK) {

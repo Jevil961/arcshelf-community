@@ -1,8 +1,17 @@
 /// Describes source failures without exposing upstream URLs or stack traces.
 /// Source authentication failures belong to the source, not the reader.
+bool pluginHostRejected(String raw) {
+  final value = raw.toLowerCase();
+  return value.contains('untrusted arcshelf host') ||
+      value.contains('host rejected by plugin certificate policy') ||
+      raw.contains('此插件使用旧版宿主验证');
+}
+
 String sourceReadErrorMessage(String raw) {
   final lower = raw.toLowerCase();
   bool status(int value) => RegExp('(^|[^0-9])$value([^0-9]|\$)').hasMatch(raw);
+
+  if (pluginHostRejected(raw)) return '此插件使用旧版宿主验证，请更新插件后重试';
 
   if (raw.contains('App 预览') ||
       raw.contains('App专属内容') ||

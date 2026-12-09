@@ -1,3 +1,5 @@
+import '../widgets/template_sections.dart';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -9,6 +11,8 @@ import '../stores/bookshelf_store.dart';
 import '../widgets/collection_ui.dart';
 import '../widgets/common.dart';
 import '../widgets/studio_ui.dart';
+import '../models/app_design.dart';
+import '../widgets/design_ui.dart';
 
 class BookshelfPage extends StatefulWidget {
   const BookshelfPage({super.key});
@@ -84,31 +88,37 @@ class _BookshelfPageState extends State<BookshelfPage>
           child: Row(
             children: [
               Expanded(
-                child: Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: BoxDecoration(
-                    color: cs.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  child: TabBar(
-                    controller: _tabs,
-                    dividerHeight: 0,
-                    indicatorSize: TabBarIndicatorSize.tab,
-                    labelStyle: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                    ),
-                    indicator: BoxDecoration(
-                      color: cs.primary.withValues(alpha: .13),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    labelColor: cs.primary,
-                    tabs: const [
-                      Tab(text: '最近阅读'),
-                      Tab(text: '我的收藏'),
-                    ],
-                  ),
-                ),
+                child: !AppDesign.of(context).original
+                    ? DesignSegments<int>(
+                        labels: const {0: '最近阅读', 1: '我的收藏'},
+                        selected: _selectedTab,
+                        onChanged: _tabs.animateTo,
+                      )
+                    : Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: cs.surfaceContainerLow,
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        child: TabBar(
+                          controller: _tabs,
+                          dividerHeight: 0,
+                          indicatorSize: TabBarIndicatorSize.tab,
+                          labelStyle: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          indicator: BoxDecoration(
+                            color: cs.primary.withValues(alpha: .13),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          labelColor: cs.primary,
+                          tabs: const [
+                            Tab(text: '最近阅读'),
+                            Tab(text: '我的收藏'),
+                          ],
+                        ),
+                      ),
               ),
               if ((_selectedTab == 1 && bookmarks.isNotEmpty) ||
                   (_selectedTab == 0 && recent.isNotEmpty)) ...[
@@ -181,73 +191,83 @@ class _BookshelfPageState extends State<BookshelfPage>
       builder: (context, constraints) => CustomScrollView(
         key: PageStorageKey(recent ? 'recent-shelf' : 'saved-shelf'),
         physics: const AlwaysScrollableScrollPhysics(),
-        slivers: [
-          if (error != null)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(22, 12, 22, 0),
-                child: Text(
-                  '暂时无法刷新，已保留上次的书架。',
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+        slivers: templateSections(context, 'shelf', {
+          'status': [
+            if (error != null)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(22, 12, 22, 0),
+                  child: Text(
+                    '暂时无法刷新，已保留上次的书架。',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ),
-            ),
-          if (recent)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(22, 16, 22, 26),
-                child: _ContinueCard(
-                  bookmark: items.first,
-                  onRemove: () => _confirmHistory(store, items.first),
+          ],
+          'continue': [
+            if (recent)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(22, 16, 22, 26),
+                  child: _ContinueCard(
+                    bookmark: items.first,
+                    onRemove: () => _confirmHistory(store, items.first),
+                  ),
                 ),
               ),
-            ),
-          if (gridItems.isNotEmpty) ...[
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(22, recent ? 0 : 18, 22, 18),
-                child: StudioSectionTitle(
-                  title: recent ? '阅读足迹' : '珍藏的故事',
-                  trailing: CollectionPill(label: '${gridItems.length} 部'),
+          ],
+          'books': [
+            if (gridItems.isNotEmpty) ...[
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(22, recent ? 0 : 18, 22, 18),
+                  child: StudioSectionTitle(
+                    title: recent ? '阅读足迹' : '珍藏的故事',
+                    trailing: CollectionPill(label: '${gridItems.length} 部'),
+                  ),
                 ),
               ),
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(22, 0, 22, 28),
-              sliver: SliverGrid(
-                gridDelegate: collectionGridDelegate(
-                  context,
-                  constraints.maxWidth,
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(22, 0, 22, 28),
+                sliver: AppearanceCollectionSliver(
+                  gridDelegate: collectionGridDelegate(
+                    context,
+                    constraints.maxWidth,
+                  ),
+                  delegate: SliverChildBuilderDelegate((_, index) {
+                    final b = gridItems[index];
+                    return CollectionCoverCard(
+                      title: b.title,
+                      cover: b.cover,
+                      source: b.source,
+                      subtitle: b.lastChapter.isNotEmpty
+                          ? b.lastChapter
+                          : (b.author.isNotEmpty ? b.author : '等待翻开'),
+                      onTap: () => _openBookmark(context, b),
+                      onLongPress: () => recent
+                          ? _confirmHistory(store, b)
+                          : _confirmRemove(context, store, b),
+                      onMore: _editing
+                          ? () => recent
+                                ? _confirmHistory(store, b)
+                                : _confirmRemove(context, store, b)
+                          : null,
+                      remove: _editing,
+                      actionTooltip: recent ? '删除阅读足迹' : null,
+                    );
+                  }, childCount: gridItems.length),
                 ),
-                delegate: SliverChildBuilderDelegate((_, index) {
-                  final b = gridItems[index];
-                  return CollectionCoverCard(
-                    title: b.title,
-                    cover: b.cover,
-                    source: b.source,
-                    subtitle: b.lastChapter.isNotEmpty
-                        ? b.lastChapter
-                        : (b.author.isNotEmpty ? b.author : '等待翻开'),
-                    onTap: () => _openBookmark(context, b),
-                    onLongPress: () => recent
-                        ? _confirmHistory(store, b)
-                        : _confirmRemove(context, store, b),
-                    onMore: _editing
-                        ? () => recent
-                              ? _confirmHistory(store, b)
-                              : _confirmRemove(context, store, b)
-                        : null,
-                    remove: _editing,
-                    actionTooltip: recent ? '删除阅读足迹' : null,
-                  );
-                }, childCount: gridItems.length),
               ),
-            ),
-          ] else
-            const SliverToBoxAdapter(child: SizedBox(height: 28)),
-        ],
+            ] else
+              const SliverToBoxAdapter(child: SizedBox(height: 28)),
+          ],
+          'footer': [
+            if (AppDesign.of(context).apple)
+              const SliverToBoxAdapter(child: SizedBox(height: 110)),
+          ],
+        }),
       ),
     );
   }

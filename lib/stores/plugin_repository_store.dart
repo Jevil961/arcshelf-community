@@ -94,7 +94,10 @@ class PluginRepositoryStore extends ChangeNotifier {
   }
 
   /// The caller shows the publisher fingerprint before invoking add().
-  Future<PluginRepositoryDescriptor> prepare(String input) async {
+  Future<PluginRepositoryDescriptor> prepare(
+    String input, {
+    bool preferCached = false,
+  }) async {
     final normalizedUrl = PluginRepositoryDescriptor.resolveInput(input);
     final url =
         normalizedUrl == arcShelfPluginRepositoryLegacyUrl &&
@@ -102,6 +105,10 @@ class PluginRepositoryStore extends ChangeNotifier {
                 hostPackage == 'com.arcshelf.community.debug')
         ? arcShelfPluginRepositoryUrl
         : normalizedUrl;
+    final cached = _repositories
+        .where((r) => r.descriptor.url == url)
+        .firstOrNull;
+    if (preferCached && cached?.ready == true) return cached!.descriptor;
     final response = await _get(url);
     final decoded = jsonDecode(response.data!);
     if (decoded is List ||
@@ -131,13 +138,15 @@ class PluginRepositoryStore extends ChangeNotifier {
   }
 
   Future<PluginRepositoryIndex> inspect(
-    PluginRepositoryDescriptor descriptor,
-  ) async {
+    PluginRepositoryDescriptor descriptor, {
+    bool preferCached = false,
+  }) async {
     final existing = byId(descriptor.id);
     if (existing != null &&
         existing.descriptor.fingerprint != descriptor.fingerprint) {
       throw const FormatException('仓库作者身份发生变化');
     }
+    if (preferCached && existing?.ready == true) return existing!.index!;
     final url = descriptor.indexes[hostPackage];
     if (url == null) throw const FormatException('仓库不支持当前 APP');
     final response = await _get(url);
@@ -152,6 +161,49 @@ class PluginRepositoryStore extends ChangeNotifier {
     }
     return index;
   }
+
+  /// Persist the preview the user actually approved, verifying it again against
+  /// the current sequence floor. No second download or stale preview bypass.
+  Future<void> acceptPreview(
+    PluginRepositoryDescriptor descriptor,
+    PluginRepositoryIndex index,
+  ) => _serial(() async {
+    final existing = byId(descriptor.id);
+    if (existing != null &&
+        existing.descriptor.fingerprint != descriptor.fingerprint) {
+      throw const FormatException('仓库作者身份发生变化');
+    }
+    if (existing != null && !existing.enabled)
+      throw const FormatException('此作者仓库已停用，请在仓库管理中启用');
+    if (existing == null && _repositories.length >= 16)
+      throw const FormatException('最多添加 16 个仓库');
+    final repo = UserPluginRepository(
+      descriptor: descriptor,
+      sequence: existing?.sequence ?? 0,
+      digest: existing?.digest,
+    );
+    await _accept(repo, index, null);
+    final position = existing == null
+        ? _repositories.length
+        : _repositories.indexOf(existing);
+    if (existing == null) {
+      _repositories.add(repo);
+    } else {
+      _repositories[position] = repo;
+    }
+    try {
+      await _save();
+    } catch (_) {
+      if (existing == null) {
+        _repositories.remove(repo);
+      } else {
+        _repositories[position] = existing;
+      }
+      rethrow;
+    }
+    _generation++;
+    notifyListeners();
+  });
 
   Future<void> add(PluginRepositoryDescriptor descriptor) => _serial(() async {
     if (_repositories.any((r) => r.id == descriptor.id)) {

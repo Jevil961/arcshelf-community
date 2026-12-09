@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/models.dart';
+import 'user_data_events.dart';
 
 /// Per-work records keep simultaneous saves for different works independent.
 class FootprintRemoval {
@@ -51,6 +52,7 @@ class LocalBookshelf {
     if (!await prefs.setString(_visibilityKey, jsonEncode(marks))) {
       throw StateError('足迹删除未能保存，请重试');
     }
+    UserDataEvents.changed();
   }
 
   static Future<void> removeRecent(String source, String id) {
@@ -175,6 +177,7 @@ class LocalBookshelf {
       if (!await prefs.setString(key, jsonEncode(merged))) {
         throw StateError('本地书架保存失败');
       }
+      UserDataEvents.changed();
     });
     _tail = operation.catchError((Object _) {});
     return operation;
@@ -188,6 +191,7 @@ class LocalBookshelf {
       )) {
         throw StateError('本地书架删除失败');
       }
+      UserDataEvents.changed();
     });
     _tail = operation.catchError((Object _) {});
     return operation;

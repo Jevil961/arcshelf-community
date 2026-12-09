@@ -9,6 +9,8 @@ import '../rules/json_rule_provider.dart';
 import 'base_provider.dart';
 import 'provider_runtime.dart';
 import 'providers/android_plugin_provider.dart';
+import '../../services/webdav_library.dart';
+import '../../services/webdav_sync.dart';
 
 class CrawlerEngine {
   CrawlerEngine._();
@@ -21,6 +23,19 @@ class CrawlerEngine {
       _apply('android_plugin', 'apk_', definitions);
   void applyJsonPlugins(List<SourceDefinition> definitions) =>
       _apply('json_rule', 'json_', definitions);
+  void applyWebDavConnections(List<SourceDefinition> definitions) =>
+      _apply('webdav', 'dav_', definitions);
+  void applyBackupCatalogue(List<SourceDefinition> definitions) => _apply(
+    'backup',
+    '',
+    definitions
+        .where(
+          (d) =>
+              _sourceDefs[d.id] == null ||
+              _sourceDefs[d.id]!.adapterType == 'backup',
+        )
+        .toList(),
+  );
   void _apply(String type, String prefix, List<SourceDefinition> definitions) {
     final next = {for (final def in definitions) def.id: def};
     if (definitions.any(
@@ -106,6 +121,10 @@ class CrawlerEngine {
     return _providers.putIfAbsent(id, () {
       final adapter = definition.adapterType == 'android_plugin'
           ? AndroidPluginProvider(definition)
+          : definition.adapterType == 'backup'
+          ? BackupProvider(definition)
+          : definition.adapterType == 'webdav'
+          ? WebDavProvider(definition)
           : JsonRuleProvider(definition);
       late final ManagedProvider provider;
       provider = ManagedProvider(

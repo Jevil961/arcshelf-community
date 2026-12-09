@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 
 import '../models/models.dart';
 import '../stores/content_store.dart';
+import '../models/app_design.dart';
+import 'design_ui.dart';
 
 /// An intentional source-free state, never disguised as a network error.
 class PluginEmptyState extends StatelessWidget {
@@ -35,13 +37,13 @@ class PluginEmptyState extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                SegmentedButton<ContentType>(
-                  segments: const [
-                    ButtonSegment(value: ContentType.comic, label: Text('漫画')),
-                    ButtonSegment(value: ContentType.novel, label: Text('小说')),
-                  ],
-                  selected: {store.contentType},
-                  onSelectionChanged: (s) => store.setContentType(s.first),
+                DesignSegments<ContentType>(
+                  labels: const {
+                    ContentType.comic: '漫画',
+                    ContentType.novel: '小说',
+                  },
+                  selected: store.contentType,
+                  onChanged: store.setContentType,
                 ),
                 const SizedBox(height: 28),
                 Container(
@@ -59,7 +61,9 @@ class PluginEmptyState extends StatelessWidget {
                 ),
                 const SizedBox(height: 28),
                 Text(
-                  searchOnly ? '从搜索 开始下一本' : '让书库 向外延伸',
+                  AppDesign.of(context).original
+                      ? (searchOnly ? '从搜索 开始下一本' : '让书库 向外延伸')
+                      : (searchOnly ? '搜索作品' : '添加内容来源'),
                   style: Theme.of(context).textTheme.headlineSmall
                       ?.copyWith(fontWeight: FontWeight.w700),
                 ),
@@ -75,13 +79,11 @@ class PluginEmptyState extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 28),
-                FilledButton.icon(
+                DesignPrimaryButton(
                   onPressed: () =>
                       context.push(searchOnly ? '/search' : '/plugins'),
-                  icon: Icon(
-                    searchOnly ? Icons.search_rounded : Icons.add_rounded,
-                  ),
-                  label: Text(searchOnly ? '搜索作品' : '添加插件与仓库'),
+                  icon: searchOnly ? Icons.search_rounded : Icons.add_rounded,
+                  label: searchOnly ? '搜索作品' : '添加插件与仓库',
                 ),
                 const SizedBox(height: 12),
                 TextButton(

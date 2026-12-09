@@ -67,6 +67,7 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <intent><action android:name="com.arcshelf.plugin.FEATURE_V1" /></intent>
         <intent><action android:name="com.arcshelf.plugin.SOURCE_V1" /></intent>
         <intent><action android:name="com.arcshelf.plugin.ACTIVATE_V1" /></intent>
         <intent>

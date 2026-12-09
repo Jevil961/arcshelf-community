@@ -9,7 +9,9 @@ import '../core/session.dart';
 import '../core/storage/offline_store.dart';
 import '../models/models.dart';
 import '../services/background_download_service.dart';
+import '../core/storage/storage_backend.dart';
 import '../services/device_conditions.dart';
+import '../core/operation_error.dart';
 
 /// 本地下载任务（APP 内执行）
 class LocalDownloadTask {
@@ -281,6 +283,7 @@ class DownloadStore extends ChangeNotifier {
     if (!source.ready) {
       throw Exception('暂时无法下载，请稍后重试');
     }
+    if (StorageLocations.instance.busy) throw StateError('正在迁移存储，请完成后再下载');
     if (chapters.isEmpty) {
       throw Exception('请至少选择一个章节');
     }
@@ -318,6 +321,12 @@ class DownloadStore extends ChangeNotifier {
     _requireActive();
 
     await _downloadConditionCheck();
+    if (StorageLocations.instance.locations.isNotEmpty &&
+        !await StorageLocations.instance.available(
+          StorageLocations.instance.current,
+        )) {
+      throw StateError('保存位置不可用，请到下载与存储重新授权文件夹');
+    }
     _requireActive();
 
     // Android 13+ 的通知权限必须在用户主动点击下载、应用仍在前台时申请。
@@ -408,7 +417,7 @@ class DownloadStore extends ChangeNotifier {
         taskId,
         status: 'paused',
         speedBps: 0,
-        error: error.toString(),
+        error: operationError(error),
       );
       await _persist();
       return;
@@ -538,7 +547,7 @@ class DownloadStore extends ChangeNotifier {
           successChapters: cumulativeSuccess,
         );
       } else {
-        _updateTask(taskId, status: 'failed', error: e.toString());
+        _updateTask(taskId, status: 'failed', error: operationError(e));
       }
     } finally {
       _executors.remove(taskId);
@@ -603,6 +612,26 @@ class DownloadStore extends ChangeNotifier {
     if (!_queue.contains(taskId)) _queue.add(taskId);
     await _persist();
     _pumpQueue();
+  }
+
+  Future<void> retry(String taskId) async {
+    await restore();
+    final task = _tasks[taskId];
+    if (task == null ||
+        task.status == 'completed' ||
+        _executors.containsKey(taskId))
+      return;
+    if (task.terminal) {
+      _updateTask(taskId, status: 'paused', error: '');
+      await _persist();
+    }
+    try {
+      await resume(taskId);
+    } catch (e) {
+      _updateTask(taskId, status: 'paused', error: operationError(e));
+      await _persist();
+      rethrow;
+    }
   }
 
   void _cancelFromNotification(String taskId) {

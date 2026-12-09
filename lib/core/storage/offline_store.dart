@@ -5,9 +5,12 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
+import 'package:flutter/foundation.dart' show compute;
 
 import '../../models/models.dart';
 import 'offline_db.dart';
+import 'storage_backend.dart';
+import '../../services/user_data_events.dart';
 
 /// 离线内容仓库
 ///
@@ -95,8 +98,13 @@ class OfflineStore {
 
     final prevPath = _root?.path;
     _root = Directory(nextPath);
-    if (!_root!.existsSync()) {
-      _root!.createSync(recursive: true);
+    try {
+      if (!await _root!.exists()) await _root!.create(recursive: true);
+    } on FileSystemException {
+      // A removed SD card must not make books on other registered roots
+      // unreadable. Downloads validate their selected destination separately.
+      _root = Directory(await defaultRootPath());
+      await _root!.create(recursive: true);
     }
     // 标记文件，便于诊断
     try {
@@ -107,7 +115,9 @@ class OfflineStore {
 
     await OfflineDb.instance();
     // 换路径后：把仍指向旧 root 的绝对路径改写为相对路径（若新位置存在）
-    if (prevPath != null && prevPath != nextPath) {
+    if (prevPath != null &&
+        prevPath != nextPath &&
+        StorageLocations.instance.locations.isEmpty) {
       await _rebaseStoredPaths(fromRoot: prevPath, toRoot: nextPath);
     }
     await _normalizeAbsolutePathsToRelative();
@@ -144,42 +154,21 @@ class OfflineStore {
 
   /// 读库：相对路径拼 root；绝对路径不存在时尝试重映射
   String _resolveStoredPath(String stored) {
+    if (stored.startsWith('arcshelf-storage:')) return stored;
     if (stored.isEmpty) return stored;
     if (!p.isAbsolute(stored)) {
       final candidate = p.normalize(p.join(root.path, stored));
       return _isInsideRoot(candidate) ? candidate : '';
     }
     if (!_isInsideRoot(stored)) return '';
-    final f = File(stored);
-    final d = Directory(stored);
-    if (f.existsSync() || d.existsSync()) return stored;
-
-    // 尝试 .../arcshelf_offline/<rel>
-    final parts = p.split(stored);
-    final idx = parts.lastIndexWhere((e) => e == 'arcshelf_offline');
-    if (idx >= 0 && idx + 1 < parts.length) {
-      final rel = p.joinAll(parts.sublist(idx + 1));
-      final candidate = p.normalize(p.join(root.path, rel));
-      if (_isInsideRoot(candidate) &&
-          (File(candidate).existsSync() || Directory(candidate).existsSync())) {
-        return candidate;
-      }
-    }
-    // 取末 2～4 段拼到新 root
-    for (var take = 4; take >= 2; take--) {
-      if (parts.length < take) continue;
-      final rel = p.joinAll(parts.sublist(parts.length - take));
-      final candidate = p.normalize(p.join(root.path, rel));
-      if (!_isInsideRoot(candidate)) continue;
-      if (File(candidate).existsSync() || Directory(candidate).existsSync()) {
-        return candidate;
-      }
-    }
     return stored;
   }
 
   bool _isInsideRoot(String target) {
-    return isPathInsideRoot(root.path, target);
+    return isPathInsideRoot(root.path, target) ||
+        StorageLocations.instance.locations
+            .where((l) => !l.documentTree)
+            .any((l) => isPathInsideRoot(l.root, target));
   }
 
   static bool isPathInsideRoot(String rootPath, String target) {
@@ -438,6 +427,15 @@ class OfflineStore {
       rethrow;
     }
     if (await previous.exists()) await previous.delete(recursive: true);
+    if (StorageLocations.instance.locations.isNotEmpty &&
+        StorageLocations.instance.current.documentTree) {
+      await relocateWork(
+        work.source,
+        work.workId,
+        StorageLocations.instance.current,
+      );
+    }
+    UserDataEvents.changed();
     return work;
   }
 
@@ -449,13 +447,24 @@ class OfflineStore {
         !RegExp(r'^[0-9a-f]{64}$').hasMatch(uri?.host ?? '')) {
       return null;
     }
-    final path = p.join(
-      root.path,
+    final parts = [
       'v2',
       storageSegmentForId('local'),
       storageSegmentForId(uri!.host),
       'cover',
-    );
+    ];
+    final roots = [
+      root.path,
+      ...StorageLocations.instance.locations
+          .where((l) => !l.documentTree)
+          .map((l) => l.root),
+    ];
+    final path = roots
+        .map((r) => p.joinAll([r, ...parts]))
+        .firstWhere(
+          (v) => File(v).existsSync(),
+          orElse: () => p.joinAll([root.path, ...parts]),
+        );
     return _isInsideRoot(path) ? path : null;
   }
 
@@ -468,6 +477,16 @@ class OfflineStore {
       whereArgs: [source, workId],
     );
     for (final row in chapters) {
+      if (StorageRef.parse(
+                row['text_path'] as String? ??
+                    row['image_dir'] as String? ??
+                    '',
+              ) !=
+              null ||
+          (row['image_dir'] as String? ?? '').startsWith('arcshelf-storage:')) {
+        await _removeStoredChapter(row);
+        continue;
+      }
       final textPath = _resolveStoredPath(row['text_path'] as String? ?? '');
       if (textPath.isNotEmpty) {
         final f = File(textPath);
@@ -529,6 +548,177 @@ class OfflineStore {
   static String storageSegmentForId(String id) =>
       sha256.convert(utf8.encode(id)).toString();
 
+  /// Pin legacy relative pointers before selecting another root. This never
+  /// relocates files or infers a new path from a matching filename.
+  Future<void> pinLegacyPaths() async {
+    await _ensureReady();
+    final db = await OfflineDb.instance();
+    await db.transaction((txn) async {
+      for (final row in await txn.query('offline_chapters')) {
+        final values = <String, Object?>{};
+        for (final field in ['text_path', 'image_dir']) {
+          final value = row[field] as String? ?? '';
+          if (value.isNotEmpty &&
+              !value.startsWith('arcshelf-storage:') &&
+              p.isRelative(value))
+            values[field] = _resolveStoredPath(value);
+        }
+        if (values.isNotEmpty)
+          await txn.update(
+            'offline_chapters',
+            values,
+            where: 'source = ? AND work_id = ? AND chapter_id = ?',
+            whereArgs: [row['source'], row['work_id'], row['chapter_id']],
+          );
+      }
+    });
+  }
+
+  Future<List<(String, File)>> chapterFiles(Map<String, Object?> row) async {
+    final text = row['text_path'] as String? ?? '';
+    if (text.isNotEmpty)
+      return [
+        (
+          'content.txt',
+          await StorageLocations.instance.file(_resolveStoredPath(text)),
+        ),
+      ];
+    final value = row['image_dir'] as String? ?? '';
+    final ref = StorageRef.parse(value);
+    if (ref != null) {
+      final backend = StorageLocations.instance.backend(ref.location);
+      final entries = await backend.list(ref.path);
+      final names =
+          entries
+              .where((e) => e['directory'] != true)
+              .map((e) => e['name'] as String)
+              .toList()
+            ..sort();
+      return [
+        for (final n in names) (n, await backend.materialize('${ref.path}/$n')),
+      ];
+    }
+    final dir = Directory(_resolveStoredPath(value));
+    if (!await dir.exists()) throw StateError('图书所在目录不可用');
+    final files = await dir
+        .list(followLinks: false)
+        .where((e) => e is File)
+        .cast<File>()
+        .toList();
+    files.sort((a, b) => a.path.compareTo(b.path));
+    return files.map((f) => (p.basename(f.path), f)).toList();
+  }
+
+  Future<void> _removeStoredChapter(Map<String, Object?> row) async {
+    final raw = (row['text_path'] as String? ?? '').isNotEmpty
+        ? row['text_path'] as String
+        : row['image_dir'] as String? ?? '';
+    final ref = StorageRef.parse(raw);
+    if (ref != null) {
+      final directory = row['content_type'] == 'novel'
+          ? p.posix.dirname(ref.path)
+          : ref.path;
+      if (!directory.startsWith('ArcShelf/v3/')) throw StateError('离线目录边界校验失败');
+      final backend = StorageLocations.instance.backend(ref.location);
+      if (await backend.exists(directory)) await backend.delete(directory);
+    } else if (raw.isNotEmpty) {
+      final path = _resolveStoredPath(raw);
+      final dir = row['content_type'] == 'novel'
+          ? File(path).parent
+          : Directory(path);
+      if (!_isInsideRoot(dir.path) || dir.path == root.path)
+        throw StateError('离线目录边界校验失败');
+      if (await dir.exists()) await dir.delete(recursive: true);
+    }
+  }
+
+  /// A unique destination plus one DB transaction makes interrupted copies
+  /// invisible. The old pointers/files remain usable until the commit.
+  Future<void> relocateWork(
+    String source,
+    String workId,
+    StorageLocation location, {
+    bool Function()? cancelled,
+    void Function(String)? progress,
+    String? onlyChapter,
+  }) async {
+    await _ensureReady();
+    final db = await OfflineDb.instance();
+    final rows = await db.query(
+      'offline_chapters',
+      where:
+          'source = ? AND work_id = ? AND downloaded = 1${onlyChapter == null ? '' : ' AND chapter_id = ?'}',
+      whereArgs: [source, workId, if (onlyChapter != null) onlyChapter],
+    );
+    final backend = StorageLocations.instance.backend(location.id);
+    final prefix =
+        'ArcShelf/v3/${storageSegmentForId(source)}/${storageSegmentForId(workId)}/${storageId()}';
+    final changes = <(Map<String, Object?>, Map<String, Object?>)>[];
+    var committed = false;
+    try {
+      for (final row in rows) {
+        final raw = (row['text_path'] as String? ?? '').isNotEmpty
+            ? row['text_path'] as String
+            : row['image_dir'] as String? ?? '';
+        if (StorageRef.parse(raw)?.location == location.id) continue;
+        final directory =
+            '$prefix/${storageSegmentForId(row['chapter_id'] as String)}';
+        for (final (name, file) in await chapterFiles(row)) {
+          if (cancelled?.call() == true) throw StateError('已取消迁移，原图书已保留');
+          progress?.call('${row['title']} · $name');
+          final target = '$directory/${checkedRelative(name)}';
+          await backend.writeFromFile(target, file);
+          final copied = await backend.materialize(target);
+          final originalHash = await compute(storageFileHash, file.path);
+          if (await copied.length() != await file.length() ||
+              await compute(storageFileHash, copied.path) != originalHash)
+            throw StateError('文件校验失败，原图书未更改');
+        }
+        String pointer(String path) => location.documentTree
+            ? StorageRef(location.id, path).encoded
+            : p.join(location.root, path);
+        changes.add((
+          row,
+          {
+            'text_path': row['content_type'] == 'novel'
+                ? pointer('$directory/content.txt')
+                : '',
+            'image_dir': row['content_type'] == 'comic'
+                ? pointer(directory)
+                : '',
+          },
+        ));
+      }
+      if (cancelled?.call() == true) throw StateError('已取消迁移，原图书已保留');
+      await db.transaction((txn) async {
+        for (final (row, values) in changes) {
+          await txn.update(
+            'offline_chapters',
+            values,
+            where: 'source = ? AND work_id = ? AND chapter_id = ?',
+            whereArgs: [source, workId, row['chapter_id']],
+          );
+        }
+      });
+      committed = true;
+      for (final (row, _) in changes) {
+        try {
+          await _removeStoredChapter(row);
+        } catch (_) {
+          /* Recoverable old copy; never undo a committed destination. */
+        }
+      }
+    } finally {
+      if (!committed) {
+        try {
+          if (await backend.exists(prefix)) await backend.delete(prefix);
+        } catch (_) {
+          /* Unreferenced copy is safe to clean later. */
+        }
+      }
+    }
+  }
+
   /// 新版离线目录全部由不透明哈希段构成，原始远端 ID 不参与文件系统路径。
   Future<Directory> chapterDirectory(
     String source,
@@ -547,50 +737,137 @@ class OfflineStore {
     return Directory(path);
   }
 
+  Future<Map<String, Object?>> _publishChapter(
+    Directory directory,
+    String source,
+    String workId,
+    ChapterRef chapter,
+    bool novel,
+    bool Function()? cancelled,
+  ) async {
+    final manager = StorageLocations.instance;
+    if (cancelled?.call() == true) throw const StorageWriteCancelled();
+    if (manager.locations.isEmpty || !manager.current.documentTree) {
+      return {
+        'text_path': novel
+            ? _toStoredPath(p.join(directory.path, 'content.txt'))
+            : '',
+        'image_dir': novel ? '' : _toStoredPath(directory.path),
+      };
+    }
+    final location = manager.current;
+    final backend = manager.backend(location.id);
+    final prefix =
+        'ArcShelf/v3/${storageSegmentForId(source)}/${storageSegmentForId(workId)}/${storageSegmentForId(chapter.id)}/${storageId()}';
+    var complete = false;
+    try {
+      await for (final file in directory.list(followLinks: false)) {
+        if (file is! File) continue;
+        if (cancelled?.call() == true) throw const StorageWriteCancelled();
+        final path = '$prefix/${p.basename(file.path)}';
+        await backend.writeFromFile(path, file);
+        final copied = await backend.materialize(path);
+        if (await copied.length() != await file.length() ||
+            await compute(storageFileHash, copied.path) !=
+                await compute(storageFileHash, file.path)) {
+          throw StateError('保存文件校验失败，章节尚未完成');
+        }
+      }
+      if (cancelled?.call() == true) throw const StorageWriteCancelled();
+      complete = true;
+      return {
+        'text_path': novel
+            ? StorageRef(location.id, '$prefix/content.txt').encoded
+            : '',
+        'image_dir': novel ? '' : StorageRef(location.id, prefix).encoded,
+      };
+    } finally {
+      if (!complete) {
+        try {
+          if (await backend.exists(prefix)) await backend.delete(prefix);
+        } catch (_) {}
+      }
+    }
+  }
+
+  Future<void> _commitChapter(Map<String, Object?> row) async {
+    final db = await OfflineDb.instance();
+    await db.transaction((txn) async {
+      await txn.insert(
+        'offline_chapters',
+        row,
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      await txn.rawUpdate(
+        'UPDATE offline_works SET downloaded_chapters = '
+        '(SELECT COUNT(*) FROM offline_chapters WHERE source = ? AND work_id = ? AND downloaded = 1), updated_at = ? '
+        'WHERE source = ? AND work_id = ?',
+        [
+          row['source'],
+          row['work_id'],
+          DateTime.now().millisecondsSinceEpoch,
+          row['source'],
+          row['work_id'],
+        ],
+      );
+    });
+    UserDataEvents.changed();
+  }
+
   Future<void> saveNovelChapter({
     required String source,
     required String workId,
     required ChapterRef chapter,
     required String text,
+    bool Function()? cancelled,
   }) async {
     await _ensureReady();
-    final db = await OfflineDb.instance();
-    final finalDir = await chapterDirectory(source, workId, chapter.id);
-    final partialDir = Directory('${finalDir.path}.partial');
-    final backupDir = Directory('${finalDir.path}.previous');
-    if (partialDir.existsSync()) partialDir.deleteSync(recursive: true);
-    if (backupDir.existsSync()) backupDir.deleteSync(recursive: true);
-    partialDir.createSync(recursive: true);
-    final partialFile = File(p.join(partialDir.path, 'content.txt'));
-    await partialFile.writeAsString(text, flush: true);
-    if (finalDir.existsSync()) await finalDir.rename(backupDir.path);
-    await partialDir.rename(finalDir.path);
-    final file = File(p.join(finalDir.path, 'content.txt'));
-
+    if (text.isEmpty) throw StateError('空章节不能保存');
+    final dir = await chapterDirectory(source, workId, chapter.id);
+    final partial = Directory('${dir.path}.partial');
+    final previous = Directory('${dir.path}.previous');
+    if (await partial.exists()) await partial.delete(recursive: true);
+    if (await previous.exists()) await previous.delete(recursive: true);
+    await partial.create(recursive: true);
+    await File(p.join(partial.path, 'content.txt'))
+        .writeAsString(text, flush: true);
+    if (await dir.exists()) await dir.rename(previous.path);
+    await partial.rename(dir.path);
     try {
-      await db.insert('offline_chapters', {
+      final pointers = await _publishChapter(
+        dir,
+        source,
+        workId,
+        chapter,
+        true,
+        cancelled,
+      );
+      await _commitChapter({
         'source': source,
         'work_id': workId,
         'chapter_id': chapter.id,
         'title': chapter.title,
         'chapter_index': chapter.index,
         'content_type': 'novel',
-        'text_path': _toStoredPath(file.path),
+        ...pointers,
         'content_text': '',
+        'image_count': 0,
         'downloaded': 1,
         'created_at': DateTime.now().millisecondsSinceEpoch,
-      }, conflictAlgorithm: ConflictAlgorithm.replace);
-      await _bumpWorkDownloadedCount(source, workId);
-      if (backupDir.existsSync()) backupDir.deleteSync(recursive: true);
+      });
     } catch (_) {
-      await db.delete(
-        'offline_chapters',
-        where: 'source = ? AND work_id = ? AND chapter_id = ?',
-        whereArgs: [source, workId, chapter.id],
-      );
-      if (finalDir.existsSync()) finalDir.deleteSync(recursive: true);
-      if (backupDir.existsSync()) await backupDir.rename(finalDir.path);
+      if (await dir.exists()) await dir.delete(recursive: true);
+      if (await previous.exists()) await previous.rename(dir.path);
       rethrow;
+    }
+    try {
+      if (await previous.exists()) await previous.delete(recursive: true);
+      if (StorageLocations.instance.locations.isNotEmpty &&
+          StorageLocations.instance.current.documentTree &&
+          await dir.exists())
+        await dir.delete(recursive: true);
+    } catch (_) {
+      /* Cleanup cannot turn a committed chapter into a failure. */
     }
   }
 
@@ -599,38 +876,53 @@ class OfflineStore {
     required String workId,
     required ChapterRef chapter,
     required List<String> images,
+    bool Function()? cancelled,
   }) async {
     await _ensureReady();
-    final db = await OfflineDb.instance();
+    if (images.isEmpty) throw StateError('空章节不能保存');
     final dir = await chapterDirectory(source, workId, chapter.id);
-    if (!dir.existsSync()) dir.createSync(recursive: true);
-
-    final backupDir = Directory('${dir.path}.previous');
+    final previous = Directory('${dir.path}.previous');
     try {
-      await db.insert('offline_chapters', {
+      if (await inspectChapterFiles(
+            dir,
+            ContentType.comic,
+            expectedImageCount: images.length,
+          ) ==
+          null)
+        throw StateError('章节图片尚未完整保存');
+      final pointers = await _publishChapter(
+        dir,
+        source,
+        workId,
+        chapter,
+        false,
+        cancelled,
+      );
+      await _commitChapter({
         'source': source,
         'work_id': workId,
         'chapter_id': chapter.id,
         'title': chapter.title,
         'chapter_index': chapter.index,
         'content_type': 'comic',
-        'image_dir': _toStoredPath(dir.path),
+        ...pointers,
         'image_count': images.length,
         'downloaded': 1,
         'created_at': DateTime.now().millisecondsSinceEpoch,
-      }, conflictAlgorithm: ConflictAlgorithm.replace);
-      await _bumpWorkDownloadedCount(source, workId);
-      if (backupDir.existsSync()) backupDir.deleteSync(recursive: true);
+      });
     } catch (_) {
-      await db.delete(
-        'offline_chapters',
-        where: 'source = ? AND work_id = ? AND chapter_id = ?',
-        whereArgs: [source, workId, chapter.id],
-      );
-      if (dir.existsSync()) dir.deleteSync(recursive: true);
-      if (backupDir.existsSync()) await backupDir.rename(dir.path);
-      await _bumpWorkDownloadedCount(source, workId);
+      if (await dir.exists()) await dir.delete(recursive: true);
+      if (await previous.exists()) await previous.rename(dir.path);
       rethrow;
+    }
+    try {
+      if (await previous.exists()) await previous.delete(recursive: true);
+      if (StorageLocations.instance.locations.isNotEmpty &&
+          StorageLocations.instance.current.documentTree &&
+          await dir.exists())
+        await dir.delete(recursive: true);
+    } catch (_) {
+      /* Preserve successful DB commit. */
     }
   }
 
@@ -648,8 +940,8 @@ class OfflineStore {
       Directory('${dir.path}.partial'),
       Directory('${dir.path}.previous'),
     ]) {
-      if (_isInsideRoot(candidate.path) && candidate.existsSync()) {
-        candidate.deleteSync(recursive: true);
+      if (_isInsideRoot(candidate.path) && (await candidate.exists())) {
+        await candidate.delete(recursive: true);
       }
     }
     await db.delete(
@@ -783,7 +1075,9 @@ class OfflineStore {
     final path = _resolveStoredPath(list.first['text_path'] as String? ?? '');
     if (path.isEmpty) return null;
     final file = File(path);
-    if (!file.existsSync()) return null;
+    if (StorageRef.parse(path) != null)
+      return (await StorageLocations.instance.file(path)).readAsString();
+    if (!await file.exists()) return null;
     return file.readAsString();
   }
 
@@ -805,8 +1099,38 @@ class OfflineStore {
       list.first['image_dir'] as String? ?? '',
     );
     if (dirPath.isEmpty) return null;
+    final storageRef = StorageRef.parse(dirPath);
+    if (storageRef != null) {
+      final entries = await StorageLocations.instance
+          .backend(storageRef.location)
+          .list(storageRef.path);
+      final names =
+          entries
+              .where(
+                (e) =>
+                    e['directory'] != true &&
+                    const [
+                      '.jpg',
+                      '.jpeg',
+                      '.png',
+                      '.webp',
+                      '.gif',
+                    ].contains(p.extension(e['name'] as String).toLowerCase()),
+              )
+              .map((e) => e['name'] as String)
+              .toList()
+            ..sort();
+      return names
+          .map(
+            (n) => StorageRef(
+              storageRef.location,
+              '${storageRef.path}/$n',
+            ).encoded,
+          )
+          .toList();
+    }
     final dir = Directory(dirPath);
-    if (!dir.existsSync()) return null;
+    if (!(await dir.exists())) return null;
     final files = <File>[];
     await for (final entry in dir.list()) {
       if (entry is File) {
@@ -814,7 +1138,8 @@ class OfflineStore {
         if (path.endsWith('.jpg') ||
             path.endsWith('.jpeg') ||
             path.endsWith('.png') ||
-            path.endsWith('.webp')) {
+            path.endsWith('.webp') ||
+            path.endsWith('.gif')) {
           files.add(entry);
         }
       }
@@ -851,6 +1176,12 @@ class OfflineStore {
     );
     if (list.isEmpty) return false;
     final row = list.first;
+    final pointer = (row['text_path'] as String? ?? '').isNotEmpty
+        ? row['text_path'] as String
+        : row['image_dir'] as String? ?? '';
+    final ref = StorageRef.parse(pointer);
+    if (ref != null)
+      return StorageLocations.instance.backend(ref.location).exists(ref.path);
     if (row['content_type'] == 'novel') {
       final path = _resolveStoredPath(row['text_path'] as String? ?? '');
       return path.isNotEmpty && File(path).existsSync();
@@ -881,6 +1212,23 @@ class OfflineStore {
       limit: 1,
     );
     final row = rows.isEmpty ? null : rows.first;
+    final storedRef = StorageRef.parse(
+      (row?['text_path'] as String? ?? '').isNotEmpty
+          ? row!['text_path'] as String
+          : row?['image_dir'] as String? ?? '',
+    );
+    if (storedRef != null && row?['downloaded'] == 1) {
+      final backend = StorageLocations.instance.backend(storedRef.location);
+      if (contentType == ContentType.novel)
+        return backend.exists(storedRef.path);
+      final images = await backend.list(storedRef.path);
+      final files = images
+          .where(
+            (f) => f['directory'] != true && (f['size'] as num? ?? 0) >= 100,
+          )
+          .length;
+      return files > 0 && files >= (row?['image_count'] as int? ?? 0);
+    }
     final deterministicDir = await chapterDirectory(source, workId, chapter.id);
 
     if (contentType == ContentType.novel) {

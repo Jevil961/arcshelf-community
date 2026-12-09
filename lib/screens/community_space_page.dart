@@ -1,184 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
-import 'package:package_info_plus/package_info_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
 
-import '../core/build_profile.dart';
 import '../widgets/studio_ui.dart';
-
-class CommunitySpacePage extends StatelessWidget {
-  const CommunitySpacePage({super.key});
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Scaffold(
-      body: SafeArea(
-        bottom: false,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(24, 28, 24, 32),
-          children: [
-            Text(
-              '我的',
-              style: Theme.of(context).textTheme.headlineLarge
-                  ?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              '阅读的节奏，交给自己',
-              style: TextStyle(fontSize: 15, color: cs.onSurfaceVariant),
-            ),
-            const SizedBox(height: 28),
-            StudioPanel(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(Icons.auto_stories_rounded, size: 38, color: cs.primary),
-                  const SizedBox(height: 20),
-                  const Text(
-                    'ArcShelf',
-                    style: TextStyle(fontSize: 29, fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    '免费非商用 · 数据留在本机',
-                    style: TextStyle(fontSize: 15, height: 1.5),
-                  ),
-                  const SizedBox(height: 12),
-                  FutureBuilder<PackageInfo>(
-                    future: PackageInfo.fromPlatform(),
-                    builder: (c, s) => Text(
-                      s.hasData
-                          ? '${s.data!.version} · ${s.data!.buildNumber}'
-                          : '社区版',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: cs.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 24),
-            StudioPanel(
-              padding: EdgeInsets.zero,
-              child: Column(
-                children: [
-                  _row(
-                    context,
-                    Icons.tune_rounded,
-                    '阅读与外观',
-                    '主题、加载与下载偏好',
-                    () => context.push('/settings'),
-                  ),
-                  _row(
-                    context,
-                    Icons.history_rounded,
-                    '阅读足迹',
-                    '查看与删除最近阅读记录',
-                    () => context.go('/bookshelf'),
-                  ),
-                  _row(
-                    context,
-                    Icons.cleaning_services_outlined,
-                    '缓存管理',
-                    '清理图片与浏览缓存',
-                    () => context.push('/storage'),
-                  ),
-                  _row(
-                    context,
-                    Icons.download_outlined,
-                    '下载管理',
-                    '本机任务与离线作品',
-                    () => context.push('/downloads'),
-                  ),
-                  _row(
-                    context,
-                    Icons.extension_outlined,
-                    '来源与插件',
-                    '管理 APK 与 JSON 扩展',
-                    () => context.go('/plugins'),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 18),
-            StudioPanel(
-              padding: EdgeInsets.zero,
-              child: Column(
-                children: [
-                  _row(
-                    context,
-                    Icons.system_update_rounded,
-                    '应用更新',
-                    '检查 GitHub 新版本与提醒设置',
-                    () => context.push('/updates'),
-                  ),
-                  _row(
-                    context,
-                    Icons.help_outline_rounded,
-                    '使用说明',
-                    '本地导入、插件兼容与使用规范',
-                    () => context.push('/help'),
-                  ),
-                  _row(
-                    context,
-                    Icons.code_rounded,
-                    '项目源码',
-                    '查看源码、提交问题与参与改进',
-                    () => launchUrl(
-                      Uri.parse(BuildProfile.repository),
-                      mode: LaunchMode.externalApplication,
-                    ),
-                  ),
-                  _row(
-                    context,
-                    Icons.description_outlined,
-                    '许可与版权',
-                    '禁止商用与第三方组件许可',
-                    () => showLicensePage(
-                      context: context,
-                      applicationName: BuildProfile.appName,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 26),
-            Text(
-              '阅读自由，来源自选\n你的书库，由你自己建立',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 14,
-                height: 1.7,
-                color: cs.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _row(
-    BuildContext context,
-    IconData icon,
-    String title,
-    String subtitle,
-    VoidCallback tap,
-  ) => ListTile(
-    contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-    leading: Icon(icon),
-    title: Text(
-      title,
-      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
-    ),
-    subtitle: Text(subtitle, style: const TextStyle(fontSize: 13, height: 1.5)),
-    trailing: const Icon(Icons.chevron_right_rounded, size: 20),
-    onTap: tap,
-  );
-}
 
 class CommunityHelpPage extends StatelessWidget {
   const CommunityHelpPage({super.key});
@@ -198,18 +20,27 @@ class CommunityHelpPage extends StatelessWidget {
         ),
         const SizedBox(height: 14),
         const Text(
-          'ArcShelf 是阅读工具。首次安装没有书源或插件，不需要账号。收藏、阅读进度与下载均在本机完成。',
+          'ArcShelf 是阅读工具。首次安装没有书源或插件，不需要账号。收藏、阅读进度与下载优先保存在本机，可自选 WebDAV 同步与完整备份。',
           style: TextStyle(fontSize: 16, height: 1.7),
         ),
         const SizedBox(height: 24),
         for (final section in <(String, String)>[
+          ('外观与设置', '设置 → 外观，可分别选择沉浸、简洁、柔和与浅深色模式。阅读默认值支持预览，单本书也可独立设置。'),
+          (
+            'WebDAV 与备份',
+            '设置 → WebDAV 与同步，添加 HTTPS 连接后浏览网盘书库。选择备份目的地后，收藏、进度与全部本地图书可自动备份；新设备先恢复书目，正文按需读取。密码与插件信任不会同步。',
+          ),
           (
             '导入本地图书',
             '在书库中添加 TXT、文本 EPUB、CBZ、图片 ZIP 或文件夹。支持“书名 / 章节 / 内容”结构，各章节独立读取。退出、切到后台或离线后，继续阅读仍会定位到最近章节和位置。',
           ),
           (
             '安装 APK 插件',
-            '插件 → APK 扩展，可以导入 ArcShelf API 1 插件，或先添加 GitHub / HTTPS 仓库。确认作者和指纹后由 Android 安装。插件可独立更新、停用、卸载。Mihon 和 Komikku APK 使用其他接口，不能直接运行。',
+            '插件 → 插件市场，选择喜欢的插件并完成 Android 系统安装。返回 ArcShelf，点击「启用并打开漫画／小说」，之后直接在发现页浏览，或搜索作品。无需在桌面另外打开插件。已安装插件也会出现在「我的内容来源」和市场的「已安装」页，可独立更新、停用和卸载。支持本地导入 ArcShelf API 1 APK；Mihon 和 Komikku APK 使用其他接口，不能直接运行。',
+          ),
+          (
+            '安装与更新没有完成',
+            '连接超时可稍后重试；更新失败不会移除已安装版本。只有 Android 安装完成后才能启用。首次使用本地安装的插件，请确认作者后点击信任并启用。少数早期插件不支持社区版宿主，需要更新兼容版本。',
           ),
           (
             '导入网络 JSON',

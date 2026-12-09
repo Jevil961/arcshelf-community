@@ -153,6 +153,29 @@ class ApkPluginDescriptor {
           )) {
         throw const FormatException('插件发现页声明无效');
       }
+      final filters = s['filter_options'];
+      if (filters != null) {
+        if (filters is! Map ||
+            filters.keys.any(
+              (key) =>
+                  !const {'genre', 'status', 'region', 'sort'}.contains(key),
+            ) ||
+            filters.values.any(
+              (values) =>
+                  values is! List ||
+                  values.length > 256 ||
+                  values.toSet().length != values.length ||
+                  values.any(
+                    (value) =>
+                        value is! String ||
+                        value.trim().isEmpty ||
+                        value.length > 64,
+                  ),
+            ) ||
+            (filters.isNotEmpty && !capabilities.contains('discover'))) {
+          throw const FormatException('插件分类筛选声明无效');
+        }
+      }
     }
   }
   final Map<String, dynamic> json;
@@ -203,6 +226,12 @@ class InstalledApkPlugin {
           adapterType: 'android_plugin',
           capabilities: (s['capabilities'] as List).cast<String>(),
           discoverViews: (s['discover_views'] as List).cast<String>(),
+          filterOptions: {
+            for (final entry in pluginMap(s['filter_options'] ?? {}).entries)
+              entry.key: List<String>.unmodifiable(
+                (entry.value as List).cast<String>(),
+              ),
+          },
           version: versionName,
           minClientVersion: descriptor.minHostBuild,
           config: {

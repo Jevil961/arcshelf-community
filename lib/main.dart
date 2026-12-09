@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import 'stores/feature_plugin_store.dart';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -8,6 +11,7 @@ import 'package:provider/provider.dart';
 import 'app.dart';
 import 'core/session.dart';
 import 'core/storage/offline_store.dart';
+import 'core/storage/storage_backend.dart';
 import 'core/system_ui_controller.dart';
 import 'stores/app_update_store.dart';
 import 'services/update_service.dart';
@@ -18,6 +22,36 @@ import 'stores/library_store.dart';
 import 'stores/reader_store.dart';
 import 'stores/apk_plugin_store.dart';
 import 'stores/json_plugin_store.dart';
+import 'stores/theme_extension_store.dart';
+import 'stores/interface_style_store.dart';
+import 'services/webdav_library.dart';
+import 'services/webdav_sync.dart';
+
+@pragma('vm:entry-point')
+Future<void> arcShelfSyncWorker() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  const channel = MethodChannel('arcshelf/backup_scheduler');
+  channel.setMethodCallHandler((call) async {
+    if (call.method == 'cancelSync') WebDavSync.instance.pause();
+    return true;
+  });
+  var success = false;
+  try {
+    await StorageLocations.instance.start();
+    await WebDavLibrary.instance.start();
+    await OfflineStore.instance.init(
+      preferredRoot: StorageLocations.instance.current.documentTree
+          ? null
+          : StorageLocations.instance.current.root,
+    );
+    await WebDavSync.instance.start(background: true);
+    await WebDavSync.instance.synchronize(background: true);
+    success = WebDavSync.instance.error == null;
+  } catch (_) {
+    success = false;
+  }
+  await channel.invokeMethod<void>('workerComplete', {'success': success});
+}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -42,6 +76,13 @@ Future<void> main() async {
   await session.init();
   await JsonPluginStore.instance.start();
   await ApkPluginStore.instance.start();
+  await FeaturePluginStore.instance.start();
+  await ThemeExtensionStore.instance.start();
+  await InterfaceStyleStore.instance.start();
+  await StorageLocations.instance.start();
+  await WebDavLibrary.instance.start();
+  await WebDavSync.instance.start();
+  WebDavSync.instance.isReading = () => AppSystemUiController.readerActive;
   runApp(
     MultiProvider(
       providers: [
@@ -56,6 +97,16 @@ Future<void> main() async {
             final store = ContentStore(session: session);
             JsonPluginStore.instance.onApplied = store.applyPluginChanges;
             ApkPluginStore.instance.onApplied = store.applyPluginChanges;
+            WebDavLibrary.instance.onChanged = store.applyPluginChanges;
+            WebDavSync.instance.onApplied = () async {
+              if (!context.mounted) return;
+              await session.reloadSyncedPreferences();
+              await InterfaceStyleStore.instance.start();
+              await store.applyPluginChanges();
+              if (!context.mounted) return;
+              await context.read<BookshelfStore>().refresh();
+              await LibraryStore.instance.refresh();
+            };
             return store;
           },
         ),
@@ -68,9 +119,9 @@ Future<void> main() async {
             );
             WidgetsBinding.instance.addPostFrameCallback((_) async {
               await OfflineStore.instance.init(
-                preferredRoot: session.downloadPath.isEmpty
+                preferredRoot: StorageLocations.instance.current.documentTree
                     ? null
-                    : session.downloadPath,
+                    : StorageLocations.instance.current.root,
               );
               await downloads.restore();
             });

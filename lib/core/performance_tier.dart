@@ -16,14 +16,14 @@ extension PerformanceTierX on PerformanceTier {
   };
 
   String get label => switch (this) {
-    PerformanceTier.saver => '节省',
-    PerformanceTier.normal => '普通',
-    PerformanceTier.superMode => '超级',
+    PerformanceTier.saver => '省电',
+    PerformanceTier.normal => '自动',
+    PerformanceTier.superMode => '性能',
   };
 
   String get subtitle => switch (this) {
     PerformanceTier.saver => '弱网优先，省流量与内存',
-    PerformanceTier.normal => '平衡流畅与占用（推荐）',
+    PerformanceTier.normal => '根据设备与电量平衡流畅和占用',
     PerformanceTier.superMode => '尽量放宽缓存/预取，连读更顺',
   };
 
@@ -173,12 +173,18 @@ class PerformanceConfig {
 
   static PerformanceTier _tier = PerformanceTier.normal;
   static bool _powerSave = false;
+  static bool _automaticConserve = false;
 
   static PerformanceTier get tier => _tier;
-  static bool get powerSave => _powerSave;
+  static bool get powerSave =>
+      _powerSave || (_tier == PerformanceTier.normal && _automaticConserve);
 
   static PerformanceProfile get profile {
-    final base = PerformanceProfile.of(_tier);
+    final base = PerformanceProfile.of(
+      _tier == PerformanceTier.normal && _automaticConserve
+          ? PerformanceTier.saver
+          : _tier,
+    );
     if (!_powerSave) return base;
     // 省电：在当前档位上再压一档资源
     return PerformanceProfile(
@@ -209,6 +215,18 @@ class PerformanceConfig {
   static void setTier(PerformanceTier tier) {
     _tier = tier;
     profile.applyImageCache();
+  }
+
+  static bool updateAutomatic({
+    required bool lowRam,
+    required int battery,
+    required bool charging,
+  }) {
+    final conserve = lowRam || (!charging && battery >= 0 && battery < 20);
+    if (conserve == _automaticConserve) return false;
+    _automaticConserve = conserve;
+    profile.applyImageCache();
+    return true;
   }
 
   static void applyPowerSaveOverlay(bool on) {

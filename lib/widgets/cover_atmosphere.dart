@@ -4,6 +4,10 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../services/content_cache_manager.dart';
+import '../services/cover_file_resolver.dart';
+import '../core/performance_tier.dart';
+import '../models/interface_theme.dart';
+import '../stores/interface_style_store.dart';
 
 /// The surrounding paper follows the loaded cover, including late loads and
 /// carousel changes. A tiny decode bounds palette work and image memory.
@@ -45,17 +49,25 @@ class _CoverAtmosphereState extends State<CoverAtmosphere> {
     }
   }
 
-  void _resolve() {
+  Future<void> _resolve() async {
     final generation = ++_generation;
     if (_listener != null) _stream?.removeListener(_listener!);
     _stream = null;
     _listener = null;
     _color = null;
+    ImageProvider? local;
     if (widget.imageProvider == null && !widget.cover.startsWith('http')) {
-      return;
+      try {
+        final file = await resolveCoverFile(widget.cover);
+        if (file != null) local = FileImage(file);
+      } catch (_) {
+        return;
+      }
+      if (local == null || !mounted || generation != _generation) return;
     }
     final provider =
         widget.imageProvider ??
+        local ??
         CachedNetworkImageProvider(
           widget.cover,
           cacheManager: ContentCacheManager.instance,
@@ -121,6 +133,10 @@ class _CoverAtmosphereState extends State<CoverAtmosphere> {
 
   @override
   Widget build(BuildContext context) {
+    if (InterfaceTheme.of(context).discoveryHero == 'compact' ||
+        InterfaceStyleStore.instance.style == InterfaceStyle.soft ||
+        PerformanceConfig.powerSave)
+      return widget.child;
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
     final hsl = _color == null ? null : HSLColor.fromColor(_color!);
@@ -136,7 +152,7 @@ class _CoverAtmosphereState extends State<CoverAtmosphere> {
           MediaQuery.disableAnimationsOf(context) ||
               MediaQuery.accessibleNavigationOf(context)
           ? Duration.zero
-          : const Duration(milliseconds: 450),
+          : const Duration(milliseconds: 220),
       builder: (context, color, child) => Theme(
         data: theme.copyWith(
           scaffoldBackgroundColor: color,

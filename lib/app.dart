@@ -10,6 +10,14 @@ import 'core/session.dart';
 import 'core/system_ui_controller.dart';
 import 'widgets/update_banner.dart';
 import 'stores/app_update_store.dart';
+import 'stores/theme_extension_store.dart';
+import 'stores/interface_style_store.dart';
+
+import 'dart:async';
+import 'dart:io';
+
+import 'services/device_conditions.dart';
+import 'core/performance_tier.dart';
 
 /// 根组件：只监听 themeMode，避免其他本地偏好变化时重建整个 MaterialApp
 class ArcShelfApp extends StatefulWidget {
@@ -19,7 +27,7 @@ class ArcShelfApp extends StatefulWidget {
   State<ArcShelfApp> createState() => _ArcShelfAppState();
 }
 
-class _ArcShelfAppState extends State<ArcShelfApp> {
+class _ArcShelfAppState extends State<ArcShelfApp> with WidgetsBindingObserver {
   late final ErrorWidgetBuilder _previousErrorBuilder;
   late final ErrorWidgetBuilder _ownedErrorBuilder;
 
@@ -29,6 +37,8 @@ class _ArcShelfAppState extends State<ArcShelfApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_refreshPerformance());
     // 全局错误页只装一次，不要放在 build 里
     _previousErrorBuilder = ErrorWidget.builder;
     _ownedErrorBuilder = (FlutterErrorDetails details) {
@@ -91,6 +101,7 @@ class _ArcShelfAppState extends State<ArcShelfApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     if (identical(ErrorWidget.builder, _ownedErrorBuilder)) {
       ErrorWidget.builder = _previousErrorBuilder;
     }
@@ -99,33 +110,75 @@ class _ArcShelfAppState extends State<ArcShelfApp> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_refreshPerformance());
+  }
+
+  Future<void> _refreshPerformance() async {
+    if (!Platform.isAndroid) return;
+    try {
+      final snapshot = await DeviceConditions.current();
+      final changed = PerformanceConfig.updateAutomatic(
+        lowRam: snapshot.lowRam,
+        battery: snapshot.batteryPercent,
+        charging: snapshot.charging,
+      );
+      if (changed && mounted) setState(() {});
+    } catch (_) {
+      /* Device introspection must not block local reading. */
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     // 只订阅主题，避免 session 其它字段变化导致全树重建
     final themeMode = context.select<AppSession, ThemeMode>((s) => s.themeMode);
 
-    return MaterialApp.router(
-      title: 'ArcShelf 社区版',
-      debugShowCheckedModeBanner: false,
-      theme: ArcShelfTheme.light,
-      darkTheme: ArcShelfTheme.dark,
-      themeMode: themeMode,
-      routerConfig: _router,
-      builder: (context, child) {
-        final overlayStyle = AppSystemUiController.overlayStyleFor(
-          Theme.of(context).brightness,
-        );
-        return AnnotatedRegion<SystemUiOverlayStyle>(
-          value: overlayStyle,
-          child: UpdateBanner(
-            onOpen: () {
-              context.read<AppUpdateStore>().dismissNotice();
-              if (_router.routeInformationProvider.value.uri.path !=
-                  '/updates') {
-                _router.push('/updates');
-              }
-            },
-            child: child ?? const SizedBox.shrink(),
+    return AnimatedBuilder(
+      animation: Listenable.merge([
+        ThemeExtensionStore.instance,
+        InterfaceStyleStore.instance,
+      ]),
+      builder: (context, _) {
+        final appearance = ThemeExtensionStore.instance.active?.theme;
+        return MaterialApp.router(
+          title: 'ArcShelf 社区版',
+          debugShowCheckedModeBanner: false,
+          theme: ArcShelfTheme.styled(
+            InterfaceStyleStore.instance.style,
+            Brightness.light,
+            appearance,
           ),
+          darkTheme: ArcShelfTheme.styled(
+            InterfaceStyleStore.instance.style,
+            Brightness.dark,
+            appearance,
+          ),
+          themeMode: themeMode,
+          routerConfig: _router,
+          builder: (context, child) {
+            final overlayStyle = AppSystemUiController.overlayStyleFor(
+              Theme.of(context).brightness,
+            );
+            return AnnotatedRegion<SystemUiOverlayStyle>(
+              value: overlayStyle,
+              child: UpdateBanner(
+                onOpen: () {
+                  context.read<AppUpdateStore>().dismissNotice();
+                  if (_router.routeInformationProvider.value.uri.path !=
+                      '/updates') {
+                    _router.push('/updates');
+                  }
+                },
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.surface,
+                  ),
+                  child: child ?? const SizedBox.shrink(),
+                ),
+              ),
+            );
+          },
         );
       },
     );

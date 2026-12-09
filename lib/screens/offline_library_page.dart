@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -12,6 +13,10 @@ import '../services/reading_progress_cache.dart';
 import '../widgets/collection_ui.dart';
 import '../widgets/common.dart';
 import '../widgets/studio_ui.dart';
+import '../widgets/interface_composer.dart';
+import '../models/interface_theme.dart';
+import '../models/app_design.dart';
+import '../widgets/design_ui.dart';
 
 class OfflineLibraryPage extends StatefulWidget {
   const OfflineLibraryPage({
@@ -47,6 +52,16 @@ class _OfflineLibraryPageState extends State<OfflineLibraryPage> {
               title: const Text('导入文件'),
               subtitle: const Text('TXT、文本 EPUB、CBZ 或 ZIP'),
               onTap: () => Navigator.of(sheetContext).pop(false),
+            ),
+            ListTile(
+              leading: const Icon(Icons.cloud_outlined),
+              title: const Text('WebDAV 书库'),
+              subtitle: const Text('浏览网盘或恢复已备份图书'),
+              onTap: () {
+                final router = GoRouter.of(context);
+                Navigator.of(sheetContext).pop();
+                router.push('/webdav');
+              },
             ),
             ListTile(
               leading: const Icon(Icons.folder_open_rounded),
@@ -204,7 +219,12 @@ class _OfflineLibraryPageState extends State<OfflineLibraryPage> {
   @override
   Widget build(BuildContext context) {
     final store = context.watch<LibraryStore>();
-    final cs = Theme.of(context).colorScheme;
+    final custom = InterfaceTheme.of(context).home;
+    if (widget.home && !widget.embedded && custom != null) {
+      return _customHome(store, custom);
+    }
+    if (widget.home && !widget.embedded && !AppDesign.of(context).original)
+      return _designHome(store);
     final body = RefreshIndicator(
       onRefresh: store.refresh,
       child: _buildBody(store),
@@ -269,54 +289,6 @@ class _OfflineLibraryPageState extends State<OfflineLibraryPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              StudioPanel(
-                key: const ValueKey('library-offline-banner'),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 14,
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: cs.primary.withValues(alpha: .1),
-                        borderRadius: BorderRadius.circular(13),
-                      ),
-                      child: Icon(
-                        Icons.offline_pin_outlined,
-                        size: 21,
-                        color: cs.primary,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            '阅读 从你的收藏开始',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            '本地 ${store.works.length} 部 · 无需账号即可阅读',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: cs.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
               Wrap(spacing: 8, runSpacing: 6, children: _filters()),
               if (store.works.isNotEmpty) _searchAndSort(),
               _importProgress(),
@@ -349,15 +321,7 @@ class _OfflineLibraryPageState extends State<OfflineLibraryPage> {
     ),
   ];
 
-  Widget _buildBody(LibraryStore store) {
-    if (store.loading && store.works.isEmpty) {
-      return const LoadingGrid();
-    }
-    if (store.error != null && store.works.isEmpty) {
-      return collectionStateScroll(
-        ErrorRetry(message: store.error!, onRetry: store.refresh),
-      );
-    }
+  List<Work> _visibleWorks(LibraryStore store) {
     final works = store.works
         .where(
           (w) =>
@@ -378,6 +342,299 @@ class _OfflineLibraryPageState extends State<OfflineLibraryPage> {
         ),
       );
     }
+    return works;
+  }
+
+  Widget _designHome(LibraryStore store) {
+    final design = AppDesign.of(context), cs = Theme.of(context).colorScheme;
+    final works = _visibleWorks(store);
+    final recent = store.recent
+        .where((e) => _filter == null || e.work.contentType == _filter)
+        .firstOrNull;
+    final scroll = CustomScrollView(
+      physics: design.apple
+          ? const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics())
+          : const AlwaysScrollableScrollPhysics(),
+      slivers: [
+        DesignSliverHeader(
+          title: '书库',
+          compact: true,
+          actions: [
+            DesignIconButton(
+              icon: Icons.extension_outlined,
+              appleIcon: CupertinoIcons.square_grid_2x2,
+              label: '插件与仓库',
+              onPressed: () => context.push('/plugins'),
+            ),
+            if (design.apple)
+              DesignIconButton(
+                icon: Icons.add,
+                appleIcon: CupertinoIcons.add_circled,
+                label: '导入图书',
+                onPressed: _chooseImport,
+              )
+            else
+              Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: FilledButton.icon(
+                  onPressed: _chooseImport,
+                  icon: const Icon(Icons.add, size: 18),
+                  label: const Text('导入'),
+                ),
+              ),
+          ],
+        ),
+        if (design.apple)
+          CupertinoSliverRefreshControl(onRefresh: store.refresh),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          sliver: SliverToBoxAdapter(
+            child: DesignSearchField(
+              controller: _search,
+              hint: '搜索本地图书',
+              onChanged: (value) => setState(() => _query = value.trim()),
+            ),
+          ),
+        ),
+        DesignPinnedHeader(
+          child: Align(
+            alignment: design.apple ? Alignment.center : Alignment.centerLeft,
+            child: DesignSegments<String>(
+              labels: const {'all': '全部', 'comic': '漫画', 'novel': '小说'},
+              selected: _filter?.name ?? 'all',
+              onChanged: (value) => setState(
+                () => _filter = value == 'all'
+                    ? null
+                    : value == 'comic'
+                    ? ContentType.comic
+                    : ContentType.novel,
+              ),
+            ),
+          ),
+        ),
+        SliverToBoxAdapter(child: _importProgress()),
+        if (store.loading && store.works.isEmpty)
+          const SliverFillRemaining(
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else if (store.error != null && store.works.isEmpty)
+          SliverFillRemaining(
+            child: ErrorRetry(message: store.error!, onRetry: store.refresh),
+          )
+        else if (works.isEmpty)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    design.apple
+                        ? CupertinoIcons.book
+                        : Icons.menu_book_outlined,
+                    size: 58,
+                    color: cs.onSurfaceVariant,
+                  ),
+                  const SizedBox(height: 18),
+                  Text(
+                    _query.isEmpty ? '还没有图书' : '没有找到这本书',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '导入 TXT、EPUB、CBZ 或书籍文件夹',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: cs.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 24),
+                  DesignPrimaryButton(
+                    label: '导入图书',
+                    onPressed: _chooseImport,
+                    icon: Icons.add,
+                  ),
+                ],
+              ),
+            ),
+          )
+        else ...[
+          if (recent != null && _query.isEmpty)
+            SliverToBoxAdapter(child: _recentReading(recent)),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 12, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '全部图书',
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                  Text(
+                    '${works.length} 部',
+                    style: TextStyle(color: cs.onSurfaceVariant, fontSize: 13),
+                  ),
+                  PopupMenuButton<String>(
+                    tooltip: '图书排序',
+                    initialValue: _sort,
+                    onSelected: (value) => setState(() => _sort = value),
+                    icon: Icon(
+                      design.apple
+                          ? CupertinoIcons.arrow_up_arrow_down
+                          : Icons.sort,
+                    ),
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(value: 'recent', child: Text('最近阅读')),
+                      PopupMenuItem(value: 'name', child: Text('按书名')),
+                      PopupMenuItem(value: 'imported', child: Text('最近导入')),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              design.apple ? 20 : 16,
+              0,
+              design.apple ? 20 : 16,
+              design.apple ? 120 : 24,
+            ),
+            sliver: SliverLayoutBuilder(
+              builder: (context, constraints) => AppearanceCollectionSliver(
+                gridDelegate: collectionGridDelegate(
+                  context,
+                  constraints.crossAxisExtent,
+                  contentWidth: true,
+                ),
+                delegate: SliverChildBuilderDelegate((context, index) {
+                  final w = works[index];
+                  return CollectionCoverCard(
+                    title: w.title,
+                    cover: w.cover,
+                    source: w.source,
+                    subtitle: w.author,
+                    badge: '本地',
+                    onTap: () => _openWork(context, w),
+                    onLongPress: () => _showOptions(context, store, w),
+                    onMore: () => _showOptions(context, store, w),
+                  );
+                }, childCount: works.length),
+              ),
+            ),
+          ),
+        ],
+        if (design.google)
+          const SliverToBoxAdapter(child: SizedBox(height: 80)),
+      ],
+    );
+    return Scaffold(
+      body: design.apple
+          ? scroll
+          : RefreshIndicator(onRefresh: store.refresh, child: scroll),
+    );
+  }
+
+  Widget _customHome(LibraryStore store, InterfaceNode node) {
+    final works = _visibleWorks(store);
+    final recent = store.recent
+        .where((e) => _filter == null || e.work.contentType == _filter)
+        .firstOrNull;
+    return Scaffold(
+      body: SafeArea(
+        bottom: false,
+        child: RefreshIndicator(
+          onRefresh: store.refresh,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final composer = InterfaceComposer(
+                context,
+                slots: {
+                  'import': Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [_importButton(), _importProgress()],
+                  ),
+                  'search': _searchAndSort(),
+                  'filters': Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: _filters(),
+                  ),
+                  'summary': Text('本地 ${store.works.length} 部 · 小说与漫画'),
+                  'continue': recent == null
+                      ? const SizedBox.shrink()
+                      : _recentReading(recent),
+                },
+                feeds: {
+                  'books': store.loading && works.isEmpty
+                      ? const SliverToBoxAdapter(
+                          child: LinearProgressIndicator(),
+                        )
+                      : works.isEmpty
+                      ? SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 36),
+                            child: Text(
+                              store.error ??
+                                  (_query.isEmpty
+                                      ? '导入第一本书，开始阅读'
+                                      : '没有找到匹配的图书'),
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                        )
+                      : AppearanceCollectionSliver(
+                          gridDelegate: collectionGridDelegate(
+                            context,
+                            constraints.maxWidth,
+                          ),
+                          delegate: SliverChildBuilderDelegate((context, i) {
+                            final w = works[i];
+                            return CollectionCoverCard(
+                              title: w.title,
+                              cover: w.cover,
+                              source: w.source,
+                              subtitle: w.author,
+                              badge: w.source == 'local' ? '本地' : '已离线',
+                              onTap: () => _openWork(context, w),
+                              onMore: () => _showOptions(context, store, w),
+                              onLongPress: () =>
+                                  _showOptions(context, store, w),
+                            );
+                          }, childCount: works.length),
+                        ),
+                },
+              );
+              return CustomScrollView(
+                key: const PageStorageKey('theme-local-home'),
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  ...composer.slivers(node),
+                  SliverToBoxAdapter(
+                    child: SizedBox(
+                      height: AppDesign.of(context).apple ? 120 : 32,
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBody(LibraryStore store) {
+    if (store.loading && store.works.isEmpty) {
+      return const LoadingGrid();
+    }
+    if (store.error != null && store.works.isEmpty) {
+      return collectionStateScroll(
+        ErrorRetry(message: store.error!, onRetry: store.refresh),
+      );
+    }
+    final works = _visibleWorks(store);
     if (works.isEmpty) {
       return collectionStateScroll(
         Column(
@@ -388,7 +645,7 @@ class _OfflineLibraryPageState extends State<OfflineLibraryPage> {
               title: _query.isNotEmpty
                   ? '没有找到这本书'
                   : store.works.isEmpty
-                  ? '第一本故事 由你带来'
+                  ? '还没有图书'
                   : '这里还没有${_filter == ContentType.novel ? '小说' : '漫画'}',
               subtitle: _query.isNotEmpty
                   ? '试试其他书名或作者'
@@ -436,7 +693,7 @@ class _OfflineLibraryPageState extends State<OfflineLibraryPage> {
           ),
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(22, 0, 22, 28),
-            sliver: SliverGrid(
+            sliver: AppearanceCollectionSliver(
               gridDelegate: collectionGridDelegate(
                 context,
                 constraints.maxWidth,
@@ -468,6 +725,88 @@ class _OfflineLibraryPageState extends State<OfflineLibraryPage> {
 
   Widget _recentReading(LocalReadingEntry entry) {
     final cs = Theme.of(context).colorScheme;
+    final design = AppDesign.of(context);
+    if (!design.original)
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+        child: Material(
+          color: design.apple ? cs.surfaceContainerLow : cs.primaryContainer,
+          borderRadius: BorderRadius.circular(design.apple ? 24 : 32),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => _continueReading(entry),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(design.apple ? 8 : 18),
+                    child: SizedBox(
+                      width: 72,
+                      height: 100,
+                      child: ProtectedImage(
+                        ticketOrUrl: entry.work.cover,
+                        fit: BoxFit.cover,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '继续阅读',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: design.apple
+                                ? cs.primary
+                                : cs.onPrimaryContainer,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          entry.work.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700,
+                            color: design.apple
+                                ? cs.onSurface
+                                : cs.onPrimaryContainer,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          entry.positionLabel,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: design.apple
+                                ? cs.onSurfaceVariant
+                                : cs.onPrimaryContainer,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Icon(
+                    design.apple
+                        ? CupertinoIcons.play_circle_fill
+                        : Icons.play_circle_fill,
+                    size: 36,
+                    color: design.apple ? cs.primary : cs.onPrimaryContainer,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
     return Padding(
       padding: const EdgeInsets.fromLTRB(22, 18, 22, 0),
       child: StudioPanel(

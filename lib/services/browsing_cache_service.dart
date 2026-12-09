@@ -6,8 +6,19 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/crawler/provider_runtime.dart';
 import '../stores/content_store.dart';
 import '../stores/reader_store.dart';
+import '../stores/feature_plugin_store.dart';
 import 'content_cache_manager.dart';
 import 'plugin_discovery.dart';
+
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+import '../core/storage/storage_backend.dart';
+import '../core/system_ui_controller.dart';
+import 'webdav_sync.dart';
+import 'webdav_library.dart';
 
 class BrowsingCacheUsage {
   const BrowsingCacheUsage({
@@ -16,11 +27,13 @@ class BrowsingCacheUsage {
     required this.pageBytes,
     required this.pageEntries,
     this.imageError,
+    this.webdavBytes = 0,
   });
   final int? imageBytes, imageFiles;
   final int pageBytes, pageEntries;
   final String? imageError;
-  int get knownBytes => (imageBytes ?? 0) + pageBytes;
+  final int webdavBytes;
+  int get knownBytes => (imageBytes ?? 0) + pageBytes + webdavBytes;
 }
 
 class CacheClearResult {
@@ -61,7 +74,29 @@ class BrowsingCacheService {
         entries++;
       }
     }
+    var webdavBytes = 0;
+    try {
+      pageBytes += await FeaturePluginStore.instance.cacheBytes();
+    } catch (_) {
+      /* Other categories stay available. */
+    }
+    try {
+      final temp = await getTemporaryDirectory();
+      for (final name in ['webdav-books', 'storage-pages']) {
+        final dir = Directory(p.join(temp.path, name));
+        if (await dir.exists())
+          await for (final file in dir.list(
+            recursive: true,
+            followLinks: false,
+          )) {
+            if (file is File) webdavBytes += await file.length();
+          }
+      }
+    } catch (_) {
+      /* Unavailable cache accounting must not hide other categories. */
+    }
     return BrowsingCacheUsage(
+      webdavBytes: webdavBytes,
       imageBytes: imageBytes,
       imageFiles: imageFiles,
       pageBytes: pageBytes,
@@ -73,18 +108,42 @@ class BrowsingCacheService {
   Future<CacheClearResult> clear({
     required bool clearImages,
     required bool clearPages,
+    bool clearWebDav = false,
+    bool? clearMarket,
   }) {
     return _clearing ??= _clear(
       clearImages: clearImages,
       clearPages: clearPages,
+      clearWebDav: clearWebDav,
+      clearMarket: clearMarket ?? clearPages,
     ).whenComplete(() => _clearing = null);
   }
 
   Future<CacheClearResult> _clear({
     required bool clearImages,
     required bool clearPages,
+    bool clearWebDav = false,
+    bool clearMarket = true,
   }) async {
     final completed = <String>[], failed = <String>[];
+    if (clearMarket) {
+      try {
+        await FeaturePluginStore.instance.clearCache();
+      } catch (_) {
+        failed.add('功能插件安装包缓存');
+      }
+    }
+    if (clearWebDav) {
+      try {
+        if (AppSystemUiController.readerActive || WebDavSync.instance.busy)
+          throw StateError('请先退出阅读并暂停备份');
+        await WebDavLibrary.instance.clearCache();
+        await StorageLocations.instance.trimCache(all: true);
+        completed.add('WebDAV 临时缓存');
+      } catch (_) {
+        failed.add('WebDAV 临时缓存');
+      }
+    }
     if (clearImages) {
       try {
         PaintingBinding.instance.imageCache.clear();
@@ -100,10 +159,18 @@ class BrowsingCacheService {
         content?.clearBrowsingCache();
         reader?.clearPrefetchCache();
         ManagedProvider.clearBrowsingCache();
-        await PluginDiscoveryClient.clearMetadataCache();
-        completed.add('浏览与市场缓存');
+        if (clearMarket) await PluginDiscoveryClient.clearMetadataCache();
+        completed.add(clearMarket ? '浏览与市场缓存' : '浏览缓存');
       } catch (_) {
         failed.add('浏览与市场缓存');
+      }
+    }
+    if (clearMarket && !clearPages) {
+      try {
+        await PluginDiscoveryClient.clearMetadataCache();
+        completed.add('插件市场缓存');
+      } catch (_) {
+        failed.add('插件市场缓存');
       }
     }
     return CacheClearResult(completed, failed);

@@ -211,6 +211,28 @@ class ContentStore extends ChangeNotifier {
     });
   }
 
+  /// Select the installed provider before navigating out of plugin management.
+  /// Changing type here must not start an automatic race against that choice.
+  Future<void> openPluginSource(String id, ContentType type) async {
+    if (_contentType != type) {
+      _discoverGeneration++;
+      clearSearch();
+      _contentType = type;
+      _selectedSourceId = null;
+      _automaticSource = true;
+      _genre = _status = _region = null;
+      _sort = 'update';
+      _items = [];
+      _loading = _loadingMore = false;
+    }
+    await loadSources();
+    if (_disposed) return;
+    if (!_sources.any((s) => s.id == id && s.ready)) {
+      throw StateError('此来源尚未就绪，请重新启用插件');
+    }
+    selectSource(id);
+  }
+
   void selectSource(String id) {
     if (_selectedSourceId == id && !_automaticSource) return;
     if (!_sources.any((source) => source.id == id && source.ready)) return;

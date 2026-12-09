@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicReference
 import java.util.zip.ZipFile
 
 /** Installed APKs execute under their own UID; no plugin class enters the Flutter process. */
-class SourcePluginChannel(private val activity: Activity, messenger: BinaryMessenger) {
+class SourcePluginChannel(private val activity: Activity, messenger: BinaryMessenger, private val featureMode: Boolean = false) {
     companion object {
         const val PICK_REQUEST = 9011
         const val ACTIVATE_REQUEST = 9012
@@ -34,14 +34,21 @@ class SourcePluginChannel(private val activity: Activity, messenger: BinaryMesse
         private val pool = ThreadPoolExecutor(6, 6, 30, TimeUnit.SECONDS, ArrayBlockingQueue(32))
         private val timer = ScheduledThreadPoolExecutor(1).apply { removeOnCancelPolicy = true }
     }
+    private val pickRequest = if(featureMode) 9031 else PICK_REQUEST
+    private val activateRequest = if(featureMode) 9032 else ACTIVATE_REQUEST
+    private val cacheName = if(featureMode) "feature-plugins" else "source-plugins"
+    private val serviceAction = if(featureMode) "com.arcshelf.plugin.FEATURE_V1" else PluginWire.ACTION
+    private val maxApk = if(featureMode) 96L * 1024 * 1024 else MAX_APK
     private val context = activity.applicationContext
     private val pm = context.packageManager
+    private val inputFiles by lazy { FeatureInputFiles(context) }
     private val main = Handler(Looper.getMainLooper())
-    private val channel = MethodChannel(messenger, "arcshelf/source_plugins")
+    private val channel = MethodChannel(messenger, if(featureMode) "arcshelf/feature_plugins" else "arcshelf/source_plugins")
     private var pendingPick: MethodChannel.Result? = null
     private var pendingActivation: MethodChannel.Result? = null
+    private val installedHashes = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val receiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) { channel.invokeMethod("installedChanged", null) }
+        override fun onReceive(context: Context?, intent: Intent?) { installedHashes.clear(); channel.invokeMethod("installedChanged", null) }
     }
 
     init {
@@ -53,6 +60,22 @@ class SourcePluginChannel(private val activity: Activity, messenger: BinaryMesse
         else context.registerReceiver(receiver, filter)
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
+                "cacheUsage" -> if(featureMode) background(result) { File(context.cacheDir, cacheName).listFiles()?.filter { it.isFile && it.extension == "apk" }?.sumOf { it.length() } ?: 0L } else result.notImplemented()
+                "clearCache" -> if(featureMode) background(result) {
+                    require(pendingPick == null) { "请先完成插件文件选择" }
+                    val directory = File(context.cacheDir, cacheName).canonicalFile
+                    require(directory.parentFile == context.cacheDir.canonicalFile) { "缓存目录无效" }
+                    directory.listFiles()?.filter { it.isFile && it.canonicalFile.parentFile == directory && it.extension == "apk" }?.forEach { require(it.delete()) { "部分安装缓存清理失败" } }
+                    true
+                } else result.notImplemented()
+                "cleanInputs" -> if(featureMode) background(result) { inputFiles.clean(); true } else result.notImplemented()
+                "releaseInput" -> if(featureMode) background(result) { inputFiles.release(call.argument<String>("lease").orEmpty()); true } else result.notImplemented()
+                "prepareInput" -> if(featureMode) background(result) {
+                    val name = call.argument<String>("package").orEmpty()
+                    val p = describe(packageInfo(name))
+                    require(p["signer_sha256"] == call.argument<String>("certificate") && p["apk_sha256"] == call.argument<String>("sha256") && p["version_code"] == call.argument<Number>("version")?.toLong()) { "插件身份已改变" }
+                    inputFiles.prepare(call.argument<String>("name").orEmpty(), call.argument<String>("mime").orEmpty(), call.argument<ByteArray>("bytes") ?: error("缺少文件"), name)
+                } else result.notImplemented()
                 "scan" -> background(result) { scan() }
                 "inspect" -> background(result) { inspectFile(File(call.argument<String>("path").orEmpty())) }
                 "pick" -> {
@@ -62,7 +85,7 @@ class SourcePluginChannel(private val activity: Activity, messenger: BinaryMesse
                         activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                             addCategory(Intent.CATEGORY_OPENABLE); type = "application/vnd.android.package-archive"
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }, PICK_REQUEST)
+                        }, pickRequest)
                     } catch (e: Exception) { pendingPick = null; result.error("PICK_FAILED", e.message, null) }
                 }
                 "install" -> background(result) {
@@ -117,11 +140,11 @@ class SourcePluginChannel(private val activity: Activity, messenger: BinaryMesse
                         require(resolved.activityInfo.packageName == name && resolved.activityInfo.exported) { "插件激活入口无效" }
                         intent.component = ComponentName(name, resolved.activityInfo.name)
                         pendingActivation = result
-                        activity.startActivityForResult(intent, ACTIVATE_REQUEST)
+                        activity.startActivityForResult(intent, activateRequest)
                     } catch (e: Exception) { pendingActivation = null; result.error("ACTIVATE_FAILED", e.message, null) }
                 }
                 "execute" -> execute(call.arguments as? Map<*, *> ?: emptyMap<Any, Any>(), result)
-                "cacheDirectory" -> result.success(File(context.cacheDir, "source-plugins").apply { mkdirs() }.path)
+                "cacheDirectory" -> result.success(File(context.cacheDir, cacheName).apply { mkdirs() }.path)
                 else -> result.notImplemented()
             }
         }
@@ -135,18 +158,18 @@ class SourcePluginChannel(private val activity: Activity, messenger: BinaryMesse
     }
 
     fun onActivityResult(request: Int, code: Int, intent: Intent?): Boolean {
-        if (request == ACTIVATE_REQUEST) {
+        if (request == activateRequest) {
             pendingActivation?.success(code == Activity.RESULT_OK); pendingActivation = null
             channel.invokeMethod("installedChanged", null)
             return true
         }
-        if (request != PICK_REQUEST) return false
+        if (request != pickRequest) return false
         val result = pendingPick ?: return true
         pendingPick = null
         val uri = intent?.data
         if (code != Activity.RESULT_OK || uri == null) { result.success(null); return true }
         background(result) {
-            val directory = File(context.cacheDir, "source-plugins").apply { mkdirs() }
+            val directory = File(context.cacheDir, cacheName).apply { mkdirs() }
             val target = File(directory, "import-${UUID.randomUUID()}.apk")
             try {
                 context.contentResolver.openInputStream(uri).use { input ->
@@ -155,7 +178,7 @@ class SourcePluginChannel(private val activity: Activity, messenger: BinaryMesse
                         val buffer = ByteArray(65536); var total = 0L
                         while (true) {
                             val count = input.read(buffer); if (count < 0) break
-                            total += count; require(total <= MAX_APK) { "插件 APK 不能超过 32 MB" }; out.write(buffer, 0, count)
+                            total += count; require(total <= maxApk) { "插件 APK 不能超过 ${maxApk / 1024 / 1024} MB" }; out.write(buffer, 0, count)
                         }
                     }
                 }
@@ -166,9 +189,9 @@ class SourcePluginChannel(private val activity: Activity, messenger: BinaryMesse
     }
 
     private fun checkedCacheFile(path: String): File {
-        val root = File(context.cacheDir, "source-plugins").canonicalFile
+        val root = File(context.cacheDir, cacheName).canonicalFile
         val file = File(path).canonicalFile
-        require(file.parentFile == root && file.isFile && file.length() in 1..MAX_APK) { "无效的插件缓存路径" }
+        require(file.parentFile == root && file.isFile && file.length() in 1..maxApk) { "无效的插件缓存路径" }
         return file
     }
     @Suppress("DEPRECATION") private fun packageInfo(name: String): PackageInfo =
@@ -183,14 +206,19 @@ class SourcePluginChannel(private val activity: Activity, messenger: BinaryMesse
     private fun digest(value: ByteArray): String = MessageDigest.getInstance("SHA-256")
         .digest(value).joinToString("") { "%02x".format(it.toInt() and 255) }
     private fun fileDigest(file: File): String {
+        val key = "${file.absolutePath}:${file.length()}:${file.lastModified()}"
+        val immutable = featureMode && file.absolutePath.startsWith("/data/app/")
+        if(immutable) installedHashes[key]?.let { return it }
         val hash = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input -> val buffer = ByteArray(65536)
             while (true) { val n = input.read(buffer); if (n < 0) break; hash.update(buffer, 0, n) } }
-        return hash.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+        val value = hash.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+        if(immutable) installedHashes[key] = value
+        return value
     }
     private fun descriptor(file: File): Map<String, Any?> {
         val text = ZipFile(file).use { zip ->
-            val entry = zip.getEntry("assets/arcshelf-plugin.json") ?: error("不是 ArcShelf APK 插件")
+            val entry = zip.getEntry(if(featureMode) "assets/arcshelf-feature.json" else "assets/arcshelf-plugin.json") ?: error("不是 ArcShelf APK 插件")
             require(entry.size in 1..65536) { "插件描述过大" }
             zip.getInputStream(entry).use { input ->
                 val out = ByteArrayOutputStream()
@@ -212,13 +240,13 @@ class SourcePluginChannel(private val activity: Activity, messenger: BinaryMesse
         val service = desc["service"] as? String ?: error("缺少插件服务")
         require(info.services?.any { it.name == service && it.exported && it.enabled } == true) { "缺少公开的插件服务" }
         val permissions = info.requestedPermissions.orEmpty().toSet()
-        require(permissions.all { it in setOf("android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE") }) {
+        require(featureMode || permissions.all { it in setOf("android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE") }) {
             "来源插件只能申请网络权限"
         }
         return mapOf("package_name" to name, "version_code" to version(info), "version_name" to info.versionName,
             "signer_sha256" to certificate(info), "descriptor" to desc, "apk_sha256" to fileDigest(apk),
             "apk_size" to apk.length(), "path" to (archive?.path ?: ""),
-            "stopped" to (archive == null && (info.applicationInfo!!.flags and android.content.pm.ApplicationInfo.FLAG_STOPPED) != 0)) + icon(apk, desc)
+            "requested_permissions" to permissions.toList(), "stopped" to (archive == null && (info.applicationInfo!!.flags and android.content.pm.ApplicationInfo.FLAG_STOPPED) != 0)) + icon(apk, desc)
     }
     private fun icon(apk: File, desc: Map<String, Any?>): Map<String, String> {
         if (!desc.containsKey("icon")) return emptyMap()
@@ -247,8 +275,8 @@ class SourcePluginChannel(private val activity: Activity, messenger: BinaryMesse
         return describe(info, file)
     }
     @Suppress("DEPRECATION") private fun scan(): List<Map<String, Any?>> {
-        val names = pm.queryIntentServices(Intent(PluginWire.ACTION), PackageManager.GET_META_DATA)
-            .map { it.serviceInfo.packageName }.distinct().take(128)
+        val names = pm.queryIntentServices(Intent(serviceAction), PackageManager.GET_META_DATA)
+            .map { it.serviceInfo.packageName }.distinct()
         return names.mapNotNull { name -> runCatching { describe(packageInfo(name)) }.getOrNull() }
     }
 
@@ -276,18 +304,26 @@ class SourcePluginChannel(private val activity: Activity, messenger: BinaryMesse
                 require(inspected["apk_sha256"] == args["sha256"]) { "插件 APK 已改变，请重新验证" }
                 val desc = inspected["descriptor"] as Map<*, *>
                 val localSource = args["source"] as? String ?: error("缺少插件来源")
-                require((desc["sources"] as? List<*>)?.any { (it as? Map<*, *>)?.get("id") == localSource } == true) { "插件没有此来源" }
                 val method = args["method"] as? String ?: error("缺少操作")
-                require(method in setOf("search", "discover", "work", "chapter")) { "不支持的插件操作" }
-                val authority = "$name.arcshelf.plugin"
+                if (featureMode) {
+                    require(desc["kind"] == "feature" && localSource == "feature" && method in setOf("start", "poll", "cancel")) { "不支持的功能操作" }
+                    if(method == "start") {
+                        val action = (args["args"] as? Map<*, *>)?.get("action")
+                        require((desc["actions"] as? List<*>)?.any { (it as? Map<*, *>)?.get("id") == action } == true) { "插件没有此功能" }
+                    }
+                } else {
+                    require((desc["sources"] as? List<*>)?.any { (it as? Map<*, *>)?.get("id") == localSource } == true) { "插件没有此来源" }
+                    require(method in setOf("search", "discover", "work", "chapter")) { "不支持的插件操作" }
+                }
+                val authority = if(featureMode) "$name.arcshelf.feature" else "$name.arcshelf.plugin"
                 val provider = pm.resolveContentProvider(authority, 0) ?: error("插件缺少 SDK 通信入口，请更新插件")
                 require(provider.packageName == name && provider.exported && provider.applicationInfo.uid != context.applicationInfo.uid) { "插件通信入口不安全" }
                 val request = JSONObject().put("api", 1).put("request_id", UUID.randomUUID().toString()).put("source", localSource)
                     .put("method", method).put("args", JSONObject(args["args"] as? Map<*, *> ?: emptyMap<Any, Any>())).toString()
-                require(request.length <= 16384) { "插件请求过大" }
+                require(request.length <= (if(featureMode) 196608 else 16384)) { "插件请求过大" }
                 if (finished.get()) return@task
                 val stream = context.contentResolver.openTypedAssetFileDescriptor(
-                    Uri.parse("content://$authority/request"), "application/vnd.arcshelf.source+json",
+                    Uri.parse("content://$authority/request"), if(featureMode) "application/vnd.arcshelf.feature+json" else "application/vnd.arcshelf.source+json",
                     Bundle().apply { putString("request", request) }, cancellation,
                 ) ?: error("插件没有返回数据")
                 descriptor.set(stream)

@@ -1,14 +1,14 @@
 {
   "payload_version": 2,
   "enabled": true,
-  "version_code": 84,
-  "version_name": "3.1.0",
+  "version_code": 106,
+  "version_name": "3.9.3",
   "force_update": false,
-  "download_url": "https://github.com/Jevil961/arcshelf-community/releases/download/v3.1.0/ArcShelf-Community-3.1.0%2B84-arm64-v8a-release.apk",
-  "changelog": "更从容地管理小说书源和漫画图源。\n\n• 移除 JSON 来源总量和单批条数上限，保留单次 8 MiB 文件保护。\n• 来源管理和线路选择支持搜索，列表按需加载，可批量启用、停用筛选结果。\n• 多源搜索分批覆盖全部已启用来源，结果持续合并，支持指定来源与停止搜索。\n• 大型规则集合在后台解析、保存和恢复，网络对象按实际使用创建。\n• 改善大量结果的分组与排序，修复超过 100 条线路时的详情恢复限制。\n\n收藏、阅读进度、已下载图书和现有插件均保留。更新由你选择。",
-  "apk_sha256": "a55197d1e0f42d58a32fc7cabbf00cc8e265b534e62f1e559c1e2ca53bb985b6",
-  "apk_size": 21846128,
+  "download_url": "https://github.com/Jevil961/arcshelf-community/releases/download/v3.9.3/ArcShelf-Community-3.9.3%2B106-arm64-v8a-release.apk",
+  "changelog": "分类找书和插件使用体验更新\n\n• 书库按题材、地区、状态组合筛选，直接展示封面并下滑加载，修复分类入口报错。\n• 原版、iPhone、Google 三套风格，标准 ZIP 界面包支持继承、预览与撤销。\n• 功能 APK 工具支持动作授权、进度、取消、笔记、文件输入和导出。\n• 新增 WebDAV 书库、自动同步与完整备份，改进目录选择、下载和缓存管理。\n• 优化大字体、窄屏、横屏布局；包子漫画请另更新到 1.0.7 以使用分类能力。\n\n更新由你选择，无需账号，不预装在线来源。",
+  "apk_sha256": "6715b21aa8bac62124c53d49abdb937a37ae2226cfb92e5ab7e4af068240e9e3",
+  "apk_size": 23314648,
   "signature_alg": "ed25519",
   "key_id": "community-2026-12",
-  "signature": "RwSnNEgjv2cEDXsQvb5HS/FdttfqXShST5ncO8lLYsQvhNSkpO9KllP1MD3/2yAByAB+5cn6SGqMjCEfp5vyCw=="
+  "signature": "X8/QpLOtC/lGSO2QlUng3mNy9vj9Gy5eu4YGycCqUGD4n0JTh29aw92b1JWO+oHO6ycq+kr+FKwWwcN+RvyGCg=="
 }

@@ -1,3 +1,7 @@
+import '../widgets/template_sections.dart';
+import '../models/interface_theme.dart';
+import '../core/source_read_error.dart';
+import '../widgets/collection_ui.dart';
 import '../widgets/source_picker.dart';
 
 import 'package:flutter/material.dart';
@@ -11,6 +15,8 @@ import '../widgets/cover_stage.dart';
 import '../widgets/cover_atmosphere.dart';
 import '../widgets/studio_ui.dart';
 import '../widgets/plugin_empty_state.dart';
+import '../models/app_design.dart';
+import '../widgets/design_ui.dart';
 
 class ImmersiveHome extends StatefulWidget {
   const ImmersiveHome({super.key});
@@ -108,23 +114,31 @@ class _ImmersiveHomeState extends State<ImmersiveHome> {
         ),
       );
     }
+    if (!AppDesign.of(context).original) return _designDiscovery(store);
     final items = store.items;
     final featured = items.take(5).toList();
     final size = MediaQuery.sizeOf(context);
-    final heroHeight = (size.height * .52).clamp(320.0, 580.0);
+    final layout = InterfaceTheme.of(context);
+    final heroHeight = layout.discoveryHero == 'none'
+        ? kToolbarHeight
+        : layout.discoveryHero == 'compact'
+        ? 220.0
+        : (size.height * .52).clamp(320.0, 580.0);
     final source = store.selectedSource;
     if (_heroSource != source?.id) {
       _heroSource = source?.id;
       _featured = 0;
     }
     final referer = source?.adapterConfig['cdn_referer']?.toString() ?? '';
-    final columns = size.width >= 700
+    final columns = Theme.of(context).extension<InterfaceTheme>() != null
+        ? layout.columns.clamp(2, ((size.width - 40) / 100).floor().clamp(2, 6))
+        : size.width >= 700
         ? 5
         : size.width >= 500
         ? 4
         : 3;
     final cardHeight =
-        ((size.width - 40 - (columns - 1) * 12) / columns) * 4 / 3 +
+        ((size.width - 40 - (columns - 1) * 12) / columns) / layout.coverRatio +
         66 * MediaQuery.textScalerOf(context).scale(1);
     return CoverAtmosphere(
       cover: featured.isEmpty
@@ -183,87 +197,124 @@ class _ImmersiveHomeState extends State<ImmersiveHome> {
                       ),
                     ),
                   ],
-                  flexibleSpace: FlexibleSpaceBar(
-                    background: Stack(
-                      children: [
-                        Positioned.fill(
-                          child: featured.isEmpty
-                              ? CoverStage(
-                                  cover: '',
-                                  title: '把故事，留在身边',
-                                  subtitle: store.loading
-                                      ? '正在寻找新的故事…'
-                                      : '漫画与小说，都有自己的角落',
-                                )
-                              : PageView.builder(
-                                  key: PageStorageKey<String>(
-                                    'featured-${source?.id}-${store.contentType}',
-                                  ),
-                                  itemCount: featured.length,
-                                  onPageChanged: (i) {
-                                    setState(() => _featured = i);
-                                    store.setFeaturedItem(featured[i]);
-                                  },
-                                  itemBuilder: (context, i) {
-                                    final item = featured[i];
-                                    return CoverStage(
-                                      cover: item['cover']?.toString() ?? '',
-                                      referer: referer,
-                                      title: item['title']?.toString() ?? '',
-                                      editorial: true,
-                                      kicker:
-                                          store.contentType == ContentType.comic
-                                          ? '画里有故事'
-                                          : '字里有天地',
-                                      subtitle:
-                                          [
-                                                item['author'],
-                                                item['status'],
-                                                source?.name,
-                                              ]
-                                              .where(
-                                                (v) =>
-                                                    v != null &&
-                                                    v.toString().isNotEmpty,
-                                              )
-                                              .join(' · '),
-                                      onTap: () => _open(item),
-                                    );
-                                  },
-                                ),
-                        ),
-                        if (featured.length > 1)
-                          Positioned(
-                            left: 0,
-                            right: 0,
-                            bottom: 12,
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                for (var i = 0; i < featured.length; i++)
-                                  AnimatedContainer(
-                                    duration: const Duration(milliseconds: 200),
-                                    width: i == _featured ? 18 : 5,
-                                    height: 5,
-                                    margin: const EdgeInsets.symmetric(
-                                      horizontal: 3,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(4),
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSurface
-                                          .withValues(
-                                            alpha: i == _featured ? .7 : .18,
-                                          ),
-                                    ),
-                                  ),
-                              ],
+                  flexibleSpace: layout.discoveryHero == 'none'
+                      ? null
+                      : layout.discoveryHero == 'compact'
+                      ? FlexibleSpaceBar(
+                          background: Padding(
+                            padding: const EdgeInsets.fromLTRB(24, 90, 24, 20),
+                            child: Align(
+                              alignment: Alignment.bottomLeft,
+                              child: Text(
+                                featured.isEmpty
+                                    ? '发现下一本喜欢的书'
+                                    : featured[_featured.clamp(
+                                                0,
+                                                featured.length - 1,
+                                              )]['title']
+                                              ?.toString() ??
+                                          '发现好书',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .headlineMedium,
+                              ),
                             ),
                           ),
-                      ],
-                    ),
-                  ),
+                        )
+                      : FlexibleSpaceBar(
+                          background: Stack(
+                            children: [
+                              Positioned.fill(
+                                child: featured.isEmpty
+                                    ? CoverStage(
+                                        cover: '',
+                                        title: '把故事，留在身边',
+                                        subtitle: store.loading
+                                            ? '正在寻找新的故事…'
+                                            : '漫画与小说，都有自己的角落',
+                                      )
+                                    : PageView.builder(
+                                        key: PageStorageKey<String>(
+                                          'featured-${source?.id}-${store.contentType}',
+                                        ),
+                                        itemCount: featured.length,
+                                        onPageChanged: (i) {
+                                          setState(() => _featured = i);
+                                          store.setFeaturedItem(featured[i]);
+                                        },
+                                        itemBuilder: (context, i) {
+                                          final item = featured[i];
+                                          return CoverStage(
+                                            cover:
+                                                item['cover']?.toString() ?? '',
+                                            referer: referer,
+                                            title:
+                                                item['title']?.toString() ?? '',
+                                            editorial: true,
+                                            kicker:
+                                                store.contentType ==
+                                                    ContentType.comic
+                                                ? '画里有故事'
+                                                : '字里有天地',
+                                            subtitle:
+                                                [
+                                                      item['author'],
+                                                      item['status'],
+                                                      source?.name,
+                                                    ]
+                                                    .where(
+                                                      (v) =>
+                                                          v != null &&
+                                                          v
+                                                              .toString()
+                                                              .isNotEmpty,
+                                                    )
+                                                    .join(' · '),
+                                            onTap: () => _open(item),
+                                          );
+                                        },
+                                      ),
+                              ),
+                              if (featured.length > 1)
+                                Positioned(
+                                  left: 0,
+                                  right: 0,
+                                  bottom: 12,
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      for (var i = 0; i < featured.length; i++)
+                                        AnimatedContainer(
+                                          duration: const Duration(
+                                            milliseconds: 200,
+                                          ),
+                                          width: i == _featured ? 18 : 5,
+                                          height: 5,
+                                          margin: const EdgeInsets.symmetric(
+                                            horizontal: 3,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            borderRadius: BorderRadius.circular(
+                                              4,
+                                            ),
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .onSurface
+                                                .withValues(
+                                                  alpha: i == _featured
+                                                      ? .7
+                                                      : .18,
+                                                ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
                 ),
                 SliverPersistentHeader(
                   pinned: true,
@@ -326,14 +377,23 @@ class _ImmersiveHomeState extends State<ImmersiveHome> {
                             ),
                           ),
                           const SizedBox(height: 8),
-                          const Text(
-                            '可以重试、切换来源，或前往下载页阅读已保存的内容。',
+                          Text(
+                            pluginHostRejected(store.error!)
+                                ? sourceReadErrorMessage(store.error!)
+                                : '可以重试、切换来源，或前往下载页阅读已保存的内容。',
                             textAlign: TextAlign.center,
                           ),
                           TextButton(
                             onPressed: store.forceRefresh,
                             child: const Text('重新加载'),
                           ),
+                          if (pluginHostRejected(store.error!))
+                            FilledButton.icon(
+                              onPressed: () =>
+                                  context.push('/plugins/apk?tab=installed'),
+                              icon: const Icon(Icons.system_update_alt_rounded),
+                              label: const Text('更新或管理插件'),
+                            ),
                           ExpansionTile(
                             key: PageStorageKey<String>(
                               'immersive-home-source-error-${source?.id ?? 'none'}',
@@ -346,7 +406,9 @@ class _ImmersiveHomeState extends State<ImmersiveHome> {
                                   key: const PageStorageKey<String>(
                                     'immersive-home-error-message',
                                   ),
-                                  store.error!,
+                                  pluginHostRejected(store.error!)
+                                      ? sourceReadErrorMessage(store.error!)
+                                      : store.error!,
                                 ),
                               ),
                             ],
@@ -389,17 +451,20 @@ class _ImmersiveHomeState extends State<ImmersiveHome> {
                   ),
                   SliverPadding(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
-                    sliver: SliverGrid.builder(
+                    sliver: AppearanceCollectionSliver(
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: columns,
                         crossAxisSpacing: 12,
                         mainAxisSpacing: 18,
                         mainAxisExtent: cardHeight,
                       ),
-                      itemCount: items.length,
-                      itemBuilder: (context, i) => WorkCard(
-                        item: items[i],
-                        source: store.sourceForItem(items[i]),
+                      delegate: SliverChildBuilderDelegate(
+                        (context, i) => WorkCard(
+                          item: items[i],
+                          source: store.sourceForItem(items[i]),
+                          themedLayout: true,
+                        ),
+                        childCount: items.length,
                       ),
                     ),
                   ),
@@ -444,6 +509,159 @@ class _ImmersiveHomeState extends State<ImmersiveHome> {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _designDiscovery(ContentStore store) {
+    final source = store.selectedSource;
+    return Scaffold(
+      body: RefreshIndicator(
+        onRefresh: store.forceRefresh,
+        child: CustomScrollView(
+          controller: _scroll,
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: templateSections(context, 'discover', {
+            'header': [
+              DesignSliverHeader(
+                title: '发现',
+                compact: true,
+                actions: [
+                  DesignIconButton(
+                    icon: Icons.search,
+                    label: '搜索作品',
+                    onPressed: () => context.push('/search'),
+                  ),
+                ],
+              ),
+            ],
+            'search': [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                sliver: SliverToBoxAdapter(
+                  child: GestureDetector(
+                    onTap: () => context.push('/search'),
+                    child: AbsorbPointer(
+                      child: DesignSearchField(hint: '搜索作品名或作者'),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+            'filters': [
+              DesignPinnedHeader(
+                height: 104,
+                child: Column(
+                  children: [
+                    Expanded(
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: TextButton.icon(
+                              onPressed: _sources,
+                              icon: const Icon(Icons.alt_route, size: 18),
+                              label: Text(
+                                store.automaticSource
+                                    ? '自动选择 · ${source?.name ?? "寻找来源"}'
+                                    : source?.name ?? '选择来源',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                          DesignIconButton(
+                            icon: Icons.tune,
+                            label: '分类与筛选',
+                            onPressed: () => context.push('/explore'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    DesignSegments<ContentType>(
+                      labels: const {
+                        ContentType.comic: '漫画',
+                        ContentType.novel: '小说',
+                      },
+                      selected: store.contentType,
+                      onChanged: store.setContentType,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            'status': [
+              if (store.loading)
+                const SliverToBoxAdapter(
+                  child: LinearProgressIndicator(minHeight: 2),
+                ),
+              if (store.error != null)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: ErrorRetry(
+                      message: '此来源暂时无法加载，请重试或切换来源',
+                      onRetry: store.forceRefresh,
+                    ),
+                  ),
+                ),
+              if (!store.loading && store.error == null && store.items.isEmpty)
+                const SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Center(child: Text('暂无内容，试试搜索或切换来源')),
+                ),
+            ],
+            'books': [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                sliver: SliverLayoutBuilder(
+                  builder: (context, constraints) => AppearanceCollectionSliver(
+                    gridDelegate: collectionGridDelegate(
+                      context,
+                      constraints.crossAxisExtent,
+                      contentWidth: true,
+                    ),
+                    delegate: SliverChildBuilderDelegate(
+                      (context, i) => WorkCard(
+                        item: store.items[i],
+                        source: store.sourceForItem(store.items[i]),
+                        themedLayout: true,
+                      ),
+                      childCount: store.items.length,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+            'more': [
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Center(
+                    child: store.loadingMore
+                        ? const CircularProgressIndicator()
+                        : store.loadMoreError != null
+                        ? TextButton(
+                            onPressed: store.loadMore,
+                            child: const Text('加载失败，点击重试'),
+                          )
+                        : store.hasMore
+                        ? TextButton(
+                            onPressed: store.loadMore,
+                            child: const Text('加载更多'),
+                          )
+                        : store.items.isEmpty
+                        ? const SizedBox.shrink()
+                        : const Text('已显示全部内容'),
+                  ),
+                ),
+              ),
+            ],
+            'footer': [
+              if (AppDesign.of(context).apple)
+                const SliverToBoxAdapter(child: SizedBox(height: 110)),
+            ],
+          }),
         ),
       ),
     );

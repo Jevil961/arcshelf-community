@@ -16,9 +16,9 @@ ArcShelf 社区版是 Android 上的 Flutter 阅读器。应用管理用户主�
 | 书架 | `BookshelfPage` | `/bookshelf` |
 | 发现 | `ImmersiveHome` | `/library` |
 | 插件 | `PluginHubPage` | `/plugins` |
-| 我的 | `CommunitySpacePage` | `/account` |
+| 设置 | `SettingsScreen` | `/account`、`/settings/:section` |
 
-作品详情、搜索、阅读、下载和仓库管理使用独立路由。`/account` 是设置与个人空间的路由标识，不包含账号登录服务。
+作品详情、搜索、阅读、下载和仓库管理使用独立路由。`/account` 保留为设置首页的兼容路由，不包含账号登录服务。
 
 ## 模块职责
 
@@ -113,7 +113,7 @@ flowchart LR
 | JSON 来源配置 | 应用目录中的 JSON 文件，使用暂存替换写入 |
 | 插件作者与仓库信任记录 | Flutter Secure Storage 中的相关信任配置 |
 
-数据不是全部放在同一个数据库中。只复制离线目录不能视为已经备份了收藏、进度和设置；当前没有完整的跨设备账户同步方案。
+数据不是全部放在同一个数据库中。只复制离线目录不能视为已经备份了收藏、进度和设置；跨设备同步与完整备份由用户自选 WebDAV 提供，无需账户服务。
 
 ## 阅读位置与章节衔接
 
@@ -152,3 +152,25 @@ flowchart LR
 `UpdateService` 优先读取原始 GitHub 更新文件，连接或解析失败时仅对符合规则的公开 GitHub 文件回退到同仓库、同引用、同路径的 Contents API。两条通道均限制响应为 128 KiB、最多三次 HTTPS 跳转，并使用相同的 Ed25519 信任锚。备用读取不会绕过验签，也不使用账号或令牌。
 
 `AppUpdatePage` 独立管理可取消下载；关闭页面取消未完成文件，不影响图书下载。授权安装后复用已下载文件并再次验签、验哈希；原生层核对应用包名和实际证书，再交给系统安装器。`force_update` 不限制社区版使用。
+
+## 界面扩展
+
+`AppearanceTheme` 校验 API 1 色板与布局描述，`InterfaceTheme` 作为 Flutter ThemeExtension 下发配置。`InterfaceComposer` 将 column、row、card、text、gap 与功能 slot 转换为原生组件；本地首页和作品详情提供真实功能块，长图书／章节流保留 Sliver 的按需构建。导航使用原有 GoRouter 分支，收藏、阅读、导入和下载仍调用宿主方法。
+
+`ThemeExtensionStore` 独立维护安装文件、发布者、版本与启用状态，写入失败不会提前修改内存状态。读写不经过书库或阅读进度目录。市场 v2 使用 category／capabilities 区分内容与外观，按作者仓库、长度、SHA-256 与描述一致性检查文件；旧 v1 来源市场仍可读取。
+
+首次安装不启用任何第三方主题。布局不允许脚本、任意路由调用、重复必要组件或将长列表嵌入横排／卡片；无效配置恢复默认。格式、朗读和书库服务的插件协议尚未开放，不能通过来源 APK 接口声明这些能力。
+
+
+
+## 外观、存储与 WebDAV
+
+`InterfaceStyleStore` 保存基础风格，`ArcShelfTheme.styled` 将基础值与用户主题叠加；明暗模式和阅读偏好分别保存。`SettingEntry` 统一设置分类、搜索、摘要与跳转。
+
+`StorageLocation` 描述存储位置，`StorageRef` 标识位置内文件，`StorageBackend` 分离普通文件与 Android 文档树。`DocumentStorageChannel` 在原生工作线程处理 SAF I/O，持久 URI 授权不转换成绝对路径。迁移复制到独立目标、逐文件验证哈希、在事务中更新章节指针，提交后清理旧副本。未迁移的旧目录继续参与解析。
+
+`WebDavLibrary` 管理连接与远端书目；密码单独存入设备安全存储。`WebDavClient` 使用 HTTPS、Depth 1 目录请求和流式文件传输，拒绝越界地址与跨站重定向。目录书按章取文件，归档完整缓存后交给现有解析器，远端稳定章节身份与归档缓存身份分离。
+
+`WebDavSync` 使用版本化 `BackupManifest v1`、每设备向量版本和删除标记。管理数据先合并，阅读位置的并发分支保留供选择；正在阅读时延后应用进度。内容按 SHA-256 寻址，完整对象提交后写完成回执，最后发布不可变快照。普通浏览、删除本机下载与云备份删除互不联动。后台由有条件、有限时的 WorkManager 调度；前台阅读优先。恢复索引与偏好写入留有恢复日志，图书章节只在完整验证后提交。
+
+默认备份全部本机完成的内容，保留最近 30 个快照。恢复先提供书目与进度，正文按需获取，或显式恢复全部。连接密码、Cookie、令牌、APK 二进制、信任决定和目录权限均不在备份白名单内。

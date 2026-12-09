@@ -1,3 +1,4 @@
+import '../widgets/template_sections.dart';
 import '../widgets/source_picker.dart';
 
 import 'package:flutter/material.dart';
@@ -9,11 +10,14 @@ import '../models/models.dart';
 import '../stores/content_store.dart';
 import '../widgets/common.dart';
 import '../widgets/studio_ui.dart';
+import '../models/app_design.dart';
+import '../widgets/design_ui.dart';
 
 class SearchPage extends StatefulWidget {
-  const SearchPage({super.key, this.initialQuery});
+  const SearchPage({super.key, this.initialQuery, this.initialSource});
 
   final String? initialQuery;
+  final String? initialSource;
 
   @override
   State<SearchPage> createState() => _SearchPageState();
@@ -28,6 +32,10 @@ class _SearchPageState extends State<SearchPage> {
   void initState() {
     super.initState();
     final store = context.read<ContentStore>();
+    _searchSourceId =
+        store.sources.any((s) => s.id == widget.initialSource && s.ready)
+        ? widget.initialSource
+        : null;
     // 恢复上次关键词到输入框（结果仍在 store 里）
     final initial = widget.initialQuery?.trim() ?? '';
     if (initial.isNotEmpty) {
@@ -72,7 +80,8 @@ class _SearchPageState extends State<SearchPage> {
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
-          onPressed: () => context.pop(),
+          onPressed: () =>
+              context.canPop() ? context.pop() : context.go('/library'),
         ),
         title: const Text(
           '搜索',
@@ -85,7 +94,9 @@ class _SearchPageState extends State<SearchPage> {
           // Padding makes Flutter replace the following, also unkeyed Padding
           // and disposes the live text input connection during the inset update.
           Visibility(
-            visible: MediaQuery.viewInsetsOf(context).bottom == 0,
+            visible:
+                AppDesign.of(context).original &&
+                MediaQuery.viewInsetsOf(context).bottom == 0,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(22, 8, 22, 16),
               child: Row(
@@ -119,110 +130,123 @@ class _SearchPageState extends State<SearchPage> {
               ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: TextField(
-              controller: _ctrl,
-              focusNode: _focus,
-              textInputAction: TextInputAction.search,
-              onSubmitted: _doSearch,
-              style: const TextStyle(fontSize: 15),
-              decoration: InputDecoration(
-                hintText: '搜索作品名 / 作者',
-                prefixIcon: const Icon(Icons.search_rounded, size: 21),
-                suffixIcon: _ctrl.text.isNotEmpty
-                    ? IconButton(
-                        icon: const Icon(Icons.close, size: 18),
-                        onPressed: () {
-                          _ctrl.clear();
-                          // 清空输入不强制抹掉结果；仅清空查询态
-                          store.clearQueryKeepResults();
-                          setState(() {});
-                        },
-                      )
-                    : null,
-              ),
-              onChanged: (_) => setState(() {}),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.travel_explore_rounded,
-                  size: 16,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    store.searching
-                        ? '已返回 ${store.searchCompleted}/${store.searchTotal} 条线路 · 同名作品自动合并'
-                        : '找到 ${store.searchGroups.length} 部作品 · ${store.searchResults.length} 条线路结果',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-                TextButton(
-                  onPressed: () => _doSearch(_ctrl.text),
-                  child: const Text('搜索'),
-                ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextButton.icon(
-                    icon: const Icon(Icons.filter_list_rounded, size: 18),
-                    label: Text(
-                      _searchSourceId == null
-                          ? '全部已启用来源'
-                          : store.sources
-                                    .where((s) => s.id == _searchSourceId)
-                                    .firstOrNull
-                                    ?.name ??
-                                '选择搜索来源',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    onPressed: () async {
-                      final choice = await showSourcePicker(
-                        context: context,
-                        sources: store.sources
-                            .where(
-                              (s) =>
-                                  s.ready && s.capabilities.contains('search'),
-                            )
-                            .toList(),
-                        title: '搜索范围',
-                        selectedId: _searchSourceId ?? 'auto',
-                        automaticLabel: '全部已启用来源',
-                        automaticDescription: '分批搜索，结果陆续显示；可以随时停止',
-                      );
-                      if (!mounted || choice == null) return;
-                      setState(
-                        () =>
-                            _searchSourceId = choice == 'auto' ? null : choice,
-                      );
-                      if (_ctrl.text.trim().isNotEmpty) _doSearch(_ctrl.text);
+          ...templateSections(context, 'search', {
+            'search': [
+              KeyedSubtree(
+                key: const ValueKey('ui-search-search'),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: DesignSearchField(
+                    controller: _ctrl,
+                    focusNode: _focus,
+                    hint: '搜索作品名或作者',
+                    onSubmitted: _doSearch,
+                    onClear: () {
+                      store.clearQueryKeepResults();
+                      setState(() {});
                     },
+                    onChanged: (_) => setState(() {}),
                   ),
                 ),
-                if (store.searching)
-                  TextButton.icon(
-                    onPressed: store.stopSearch,
-                    icon: const Icon(Icons.stop_circle_outlined, size: 18),
-                    label: const Text('停止'),
+              ),
+            ],
+            'summary': [
+              KeyedSubtree(
+                key: const ValueKey('ui-search-summary'),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.travel_explore_rounded,
+                        size: 16,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          store.searching
+                              ? '已返回 ${store.searchCompleted}/${store.searchTotal} 条线路 · 同名作品自动合并'
+                              : '找到 ${store.searchGroups.length} 部作品 · ${store.searchResults.length} 条线路结果',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => _doSearch(_ctrl.text),
+                        child: const Text('搜索'),
+                      ),
+                    ],
                   ),
-              ],
-            ),
-          ),
+                ),
+              ),
+            ],
+            'filters': [
+              KeyedSubtree(
+                key: const ValueKey('ui-search-filters'),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: TextButton.icon(
+                          icon: const Icon(Icons.filter_list_rounded, size: 18),
+                          label: Text(
+                            _searchSourceId == null
+                                ? '全部已启用来源'
+                                : store.sources
+                                          .where((s) => s.id == _searchSourceId)
+                                          .firstOrNull
+                                          ?.name ??
+                                      '选择搜索来源',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          onPressed: () async {
+                            final choice = await showSourcePicker(
+                              context: context,
+                              sources: store.sources
+                                  .where(
+                                    (s) =>
+                                        s.ready &&
+                                        s.capabilities.contains('search'),
+                                  )
+                                  .toList(),
+                              title: '搜索范围',
+                              selectedId: _searchSourceId ?? 'auto',
+                              automaticLabel: '全部已启用来源',
+                              automaticDescription: '分批搜索，结果陆续显示；可以随时停止',
+                            );
+                            if (!mounted || choice == null) return;
+                            setState(
+                              () => _searchSourceId = choice == 'auto'
+                                  ? null
+                                  : choice,
+                            );
+                            if (_ctrl.text.trim().isNotEmpty)
+                              _doSearch(_ctrl.text);
+                          },
+                        ),
+                      ),
+                      if (store.searching)
+                        TextButton.icon(
+                          onPressed: store.stopSearch,
+                          icon: const Icon(
+                            Icons.stop_circle_outlined,
+                            size: 18,
+                          ),
+                          label: const Text('停止'),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          }),
           if (store.searching) const LinearProgressIndicator(minHeight: 2),
           Expanded(child: _buildBody(store, session)),
         ],

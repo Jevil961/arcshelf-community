@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/foundation.dart';
 
 import '../models/models.dart';
+import 'user_data_events.dart';
 
 /// Device-local ordered reading positions, independent of connectivity.
 class ReadingProgressCache {
@@ -52,6 +53,7 @@ class ReadingProgressCache {
       }),
     );
     changes.value = progress;
+    UserDataEvents.changed();
   }
 
   static ReadingProgress? newest(

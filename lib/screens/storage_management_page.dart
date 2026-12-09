@@ -24,6 +24,8 @@ class _StorageManagementPageState extends State<StorageManagementPage> {
   BrowsingCacheUsage? _usage;
   String? _error, _result;
   bool _loading = true, _busy = false, _images = true, _pages = true;
+  bool _dav = true;
+  bool _market = true;
   @override
   void initState() {
     super.initState();
@@ -47,7 +49,7 @@ class _StorageManagementPageState extends State<StorageManagementPage> {
   }
 
   Future<void> _clear() async {
-    if (_busy || (!_images && !_pages)) return;
+    if (_busy || (!_images && !_pages && !_dav && !_market)) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
@@ -74,6 +76,8 @@ class _StorageManagementPageState extends State<StorageManagementPage> {
       final result = await service.clear(
         clearImages: _images,
         clearPages: _pages,
+        clearWebDav: _dav,
+        clearMarket: _market,
       );
       if (mounted) {
         setState(() {
@@ -205,13 +209,32 @@ class _StorageManagementPageState extends State<StorageManagementPage> {
                       ),
                       const Divider(indent: 20, endIndent: 20),
                       CheckboxListTile(
+                        value: _dav,
+                        onChanged: _busy
+                            ? null
+                            : (v) => setState(() => _dav = v!),
+                        title: const Text('WebDAV 临时缓存'),
+                        subtitle: Text(
+                          '网盘阅读与文档缩略缓存 · ${cacheSizeLabel(_usage?.webdavBytes)}',
+                        ),
+                      ),
+                      CheckboxListTile(
                         value: _pages,
                         onChanged: _busy
                             ? null
                             : (v) => setState(() => _pages = v!),
-                        title: const Text('浏览与市场缓存'),
+                        title: const Text('浏览缓存'),
+                        subtitle: Text('内存中的列表、搜索结果与临时正文'),
+                      ),
+                      const Divider(indent: 20, endIndent: 20),
+                      CheckboxListTile(
+                        value: _market,
+                        onChanged: _busy
+                            ? null
+                            : (v) => setState(() => _market = v!),
+                        title: const Text('插件市场缓存'),
                         subtitle: Text(
-                          '列表、搜索结果、临时正文与插件介绍 · ${cacheSizeLabel(_usage?.pageBytes)}',
+                          '插件介绍、市场资料与功能安装包 · ${cacheSizeLabel(_usage?.pageBytes)}',
                         ),
                       ),
                     ],
@@ -219,7 +242,9 @@ class _StorageManagementPageState extends State<StorageManagementPage> {
                 ),
                 const SizedBox(height: 20),
                 FilledButton.icon(
-                  onPressed: _busy || (!_images && !_pages) ? null : _clear,
+                  onPressed: _busy || (!_images && !_pages && !_dav && !_market)
+                      ? null
+                      : _clear,
                   icon: _busy
                       ? const SizedBox(
                           width: 18,

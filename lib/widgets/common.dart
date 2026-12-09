@@ -1,6 +1,9 @@
 /// 通用组件库
 library arcshelf.widgets;
 
+import '../models/interface_theme.dart';
+import '../models/app_design.dart';
+
 import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -12,7 +15,10 @@ import '../core/crawler/crawler_engine.dart';
 import '../core/storage/offline_store.dart';
 import '../models/models.dart';
 import '../services/content_cache_manager.dart';
+import '../services/cover_file_resolver.dart';
 import 'studio_motion.dart';
+import 'collection_ui.dart';
+import 'template_sections.dart';
 
 /// Main-tab layout whose operation header never participates in content
 /// scrolling. Keeping this contract in one widget prevents a nested inner
@@ -24,11 +30,13 @@ class FixedHeaderPageBody extends StatelessWidget {
     required this.appBar,
     required this.body,
     this.header,
+    this.templatePage,
   });
 
   final PreferredSizeWidget appBar;
   final Widget? header;
   final Widget body;
+  final String? templatePage;
 
   @override
   Widget build(BuildContext context) {
@@ -48,38 +56,44 @@ class FixedHeaderPageBody extends StatelessWidget {
                   .clamp(0.0, double.infinity);
           return Column(
             children: [
-              appBar,
-              if (header != null)
-                ConstrainedBox(
-                  constraints: BoxConstraints(maxHeight: maxHeaderExtent),
-                  child: SingleChildScrollView(
-                    primary: false,
-                    physics: const ClampingScrollPhysics(),
-                    child: header,
-                  ),
-                ),
-              const SizedBox(height: 8),
-              Expanded(
-                child: ClipRRect(
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(28),
-                  ),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Theme.of(context).colorScheme.surface
-                              .withValues(alpha: .45),
-                          Theme.of(context).scaffoldBackgroundColor
-                              .withValues(alpha: .1),
-                        ],
+              ...templateSections(context, templatePage ?? '', {
+                'header': [appBar],
+                'filters': [
+                  if (header != null)
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxHeight: maxHeaderExtent),
+                      child: SingleChildScrollView(
+                        primary: false,
+                        physics: const ClampingScrollPhysics(),
+                        child: header,
                       ),
                     ),
-                    child: body,
-                  ),
-                ),
+                ],
+              }),
+              const SizedBox(height: 8),
+              Expanded(
+                child: !AppDesign.of(context).original
+                    ? body
+                    : ClipRRect(
+                        borderRadius: const BorderRadius.vertical(
+                          top: Radius.circular(28),
+                        ),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Theme.of(context).colorScheme.surface
+                                    .withValues(alpha: .45),
+                                Theme.of(context).scaffoldBackgroundColor
+                                    .withValues(alpha: .1),
+                              ],
+                            ),
+                          ),
+                          child: body,
+                        ),
+                      ),
               ),
             ],
           );
@@ -125,6 +139,32 @@ class ProtectedImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final local = OfflineStore.instance.localCoverPath(ticketOrUrl);
+    if (ticketOrUrl.startsWith('file://') ||
+        ticketOrUrl.startsWith('arcshelf-dav:') ||
+        ticketOrUrl.startsWith('arcshelf-backup:')) {
+      return FutureBuilder<File?>(
+        key: ValueKey(ticketOrUrl),
+        future: resolveCoverFile(ticketOrUrl),
+        builder: (context, snapshot) {
+          if (snapshot.data == null) return _placeholder(context);
+          final image = Image.file(
+            snapshot.data!,
+            fit: fit,
+            width: width,
+            height: height,
+            cacheWidth:
+                ((cacheWidth ?? width ?? 120) *
+                        MediaQuery.devicePixelRatioOf(context))
+                    .round()
+                    .clamp(64, 720),
+            errorBuilder: (_, __, ___) => _placeholder(context),
+          );
+          return borderRadius == null
+              ? image
+              : ClipRRect(borderRadius: borderRadius!, child: image);
+        },
+      );
+    }
     if (local != null) {
       final image = Image.file(
         File(local),
@@ -229,6 +269,7 @@ class WorkCard extends StatelessWidget {
     this.source,
     this.crossAxisCount = 3,
     this.showSource = false,
+    this.themedLayout = false,
     this.sourceLabel,
     this.onTap,
   });
@@ -237,6 +278,7 @@ class WorkCard extends StatelessWidget {
   final SourceInfo? source;
   final int crossAxisCount;
   final bool showSource;
+  final bool themedLayout;
   final String? sourceLabel;
   final VoidCallback? onTap;
 
@@ -257,6 +299,76 @@ class WorkCard extends StatelessWidget {
 
     final meta = [author, status].where((s) => s.isNotEmpty).join(' · ');
 
+    final layout = InterfaceTheme.of(context);
+    void open() {
+      if (onTap != null) {
+        onTap!();
+        return;
+      }
+      context.push(
+        '/work/$src/${Uri.encodeComponent(workId)}',
+        extra: source?.id == src
+            ? source
+            : CrawlerEngine.instance.sourceInfo(src),
+      );
+    }
+
+    if (themedLayout && !AppDesign.of(context).original) {
+      return CollectionCoverCard(
+        title: title,
+        cover: cover,
+        source: src,
+        subtitle: meta,
+        onTap: open,
+      );
+    }
+    if (themedLayout && layout.collectionView == 'list') {
+      return Card(
+        child: InkWell(
+          onTap: open,
+          borderRadius: BorderRadius.circular(layout.radius),
+          child: Padding(
+            padding: EdgeInsets.all(layout.spacing),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 70,
+                  child: AspectRatio(
+                    aspectRatio: layout.coverRatio,
+                    child: ProtectedImage(
+                      ticketOrUrl: cover,
+                      referer: referer,
+                      borderRadius: BorderRadius.circular(layout.radius * .6),
+                      placeholder: TitleCoverPlaceholder(title: title),
+                    ),
+                  ),
+                ),
+                SizedBox(width: layout.spacing),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 17 * layout.textScale,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(meta, maxLines: 2, overflow: TextOverflow.ellipsis),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.chevron_right_rounded),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     return RepaintBoundary(
       child: StudioPressable(
         onTap:
@@ -271,7 +383,7 @@ class WorkCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             AspectRatio(
-              aspectRatio: 3 / 4,
+              aspectRatio: themedLayout ? layout.coverRatio : 3 / 4,
               child: cover.isEmpty
                   ? TitleCoverPlaceholder(title: title)
                   : ProtectedImage(

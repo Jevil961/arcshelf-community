@@ -16,6 +16,8 @@ class AppSystemUiController {
   static const mainOrientations = <DeviceOrientation>[
     DeviceOrientation.portraitUp,
     DeviceOrientation.portraitDown,
+    DeviceOrientation.landscapeLeft,
+    DeviceOrientation.landscapeRight,
   ];
 
   static int _uiRevision = 0;
@@ -24,6 +26,7 @@ class AppSystemUiController {
   static Future<void> _orientationQueue = Future<void>.value();
   static Timer? _mainUiRetry;
   static bool _readerActive = false;
+  static bool get readerActive => _readerActive;
 
   static SystemUiOverlayStyle overlayStyleFor(Brightness brightness) {
     final icons = brightness == Brightness.dark

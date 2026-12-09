@@ -150,6 +150,7 @@ flutter {
 }
 
 dependencies {
+    implementation("androidx.work:work-runtime:2.12.0")
     implementation("org.mozilla:rhino:1.7.15.1")
     implementation("org.jsoup:jsoup:1.24.1")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")

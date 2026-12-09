@@ -14,6 +14,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/crawler/crawler_engine.dart';
 import '../core/crawler/providers/android_plugin_provider.dart';
 import '../services/apk_plugin_manifest.dart';
+import '../services/plugin_download.dart';
 import 'plugin_repository_store.dart';
 
 class ApkPluginStore extends ChangeNotifier with WidgetsBindingObserver {
@@ -355,30 +356,14 @@ class ApkPluginStore extends ChangeNotifier with WidgetsBindingObserver {
       final directory = await _channel.invokeMethod<String>('cacheDirectory');
       if (directory == null) throw StateError('插件缓存不可用');
       file = File('$directory/${plugin.sha256}.apk');
-      var url = plugin.url;
-      Response<ResponseBody>? response;
-      for (var redirect = 0; redirect < 6; redirect++) {
-        if (!pluginHttpsUrl(url)) throw StateError('插件下载地址不安全');
-        response = await dio.get<ResponseBody>(
-          url,
-          cancelToken: cancel,
-          options: Options(
-            responseType: ResponseType.stream,
-            followRedirects: false,
-            validateStatus: (s) => s != null && s >= 200 && s < 400,
-          ),
-        );
-        if (response.statusCode == 200) break;
-        final location = response.headers.value('location');
-        await response.data?.stream.drain<void>();
-        if (location == null) throw StateError('插件下载跳转无效');
-        url = Uri.parse(url).resolve(location).toString();
-      }
-      if (response?.statusCode != 200 || response?.data == null) {
-        throw StateError('插件下载失败');
-      }
+      final response = await openPluginDownload(
+        dio,
+        plugin.url,
+        expectedSize: plugin.size,
+        cancel: cancel,
+      );
       final advertised = int.tryParse(
-        response!.headers.value('content-length') ?? '',
+        response.headers.value('content-length') ?? '',
       );
       if (advertised != null && advertised != plugin.size) {
         throw StateError('插件下载大小不匹配');

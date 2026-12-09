@@ -1,7 +1,7 @@
 name: arcshelf
 description: 免费非商用的本地阅读器与用户自选 APK、JSON 插件宿主
 publish_to: "none"
-version: 3.1.0+84
+version: 3.9.3+106
 
 environment:
   sdk: ">=3.13.2 <4.0.0"

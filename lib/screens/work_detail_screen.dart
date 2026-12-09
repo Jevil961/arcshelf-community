@@ -1,6 +1,12 @@
+import '../models/interface_theme.dart';
+import '../widgets/interface_composer.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import '../models/feature_plugin.dart';
+
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
@@ -17,6 +23,11 @@ import '../widgets/common.dart';
 import '../widgets/cover_stage.dart';
 import '../widgets/cover_atmosphere.dart';
 import '../widgets/studio_ui.dart';
+import 'storage_location_page.dart';
+import '../core/operation_error.dart';
+import '../models/app_design.dart';
+import '../widgets/design_ui.dart';
+import '../widgets/modern_surfaces.dart';
 
 class WorkDetailScreen extends StatefulWidget {
   const WorkDetailScreen({
@@ -178,6 +189,7 @@ class _WorkDetailScreenState extends State<WorkDetailScreen> with RouteAware {
       cover: _work?.cover ?? '',
       referer: _sourceInfo?.adapterConfig['cdn_referer']?.toString() ?? '',
       child: Scaffold(
+        extendBody: AppDesign.of(context).apple,
         appBar: _error != null
             ? AppBar(
                 title: const Text('作品详情'),
@@ -247,13 +259,215 @@ class _WorkDetailScreenState extends State<WorkDetailScreen> with RouteAware {
     final currentChapter = w.chapters
         .where((chapter) => chapter.id == _progressChapterId)
         .firstOrNull;
+    final chaptersSliver = SliverFixedExtentList(
+      itemExtent: 60,
+      delegate: SliverChildBuilderDelegate((ctx, i) {
+        final c = chaptersToShow[i];
+        final isProgress = c.id == _progressChapterId;
+        if (isProgress && !_hasScrolledToProgress) {
+          _hasScrolledToProgress = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            final keyCtx = _progressChapterKey.currentContext;
+            if (keyCtx != null) {
+              Scrollable.ensureVisible(
+                keyCtx,
+                alignment: 0.3,
+                duration: const Duration(milliseconds: 300),
+              );
+            }
+          });
+        }
+        final number = _chapterSortDesc ? allChapters.length - i : i + 1;
+        return Padding(
+          key: isProgress ? _progressChapterKey : null,
+          padding: const EdgeInsets.fromLTRB(16, 3, 16, 3),
+          child: Material(
+            color: isProgress
+                ? cs.primary.withValues(alpha: .10)
+                : cs.surfaceContainerLow.withValues(alpha: .60),
+            borderRadius: BorderRadius.circular(16),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () => _openReader(w, c.id),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 38,
+                      child: Text(
+                        number.toString().padLeft(2, '0'),
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: isProgress
+                              ? cs.primary
+                              : cs.onSurfaceVariant.withValues(alpha: .55),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Text(
+                        c.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: isProgress
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                          color: isProgress ? cs.primary : cs.onSurface,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Icon(
+                      isProgress
+                          ? Icons.play_circle_outline_rounded
+                          : Icons.chevron_right_rounded,
+                      size: isProgress ? 20 : 17,
+                      color: isProgress
+                          ? cs.primary
+                          : cs.onSurfaceVariant.withValues(alpha: .4),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      }, childCount: chaptersToShow.length),
+    );
+    final custom = InterfaceTheme.of(context).detail;
+    if (custom != null) {
+      final composer = InterfaceComposer(
+        context,
+        invocation: FeatureInvocation(
+          context: {'source': w.source, 'work_id': w.workId, 'title': w.title},
+        ),
+        slots: {
+          'poster': Center(
+            child: SizedBox(
+              width: 160,
+              height: 220,
+              child: ProtectedImage(
+                ticketOrUrl: w.cover,
+                referer:
+                    _sourceInfo?.adapterConfig['cdn_referer']?.toString() ?? '',
+                borderRadius: BorderRadius.circular(
+                  InterfaceTheme.of(context).radius,
+                ),
+              ),
+            ),
+          ),
+          'title': Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(w.title, style: Theme.of(context).textTheme.headlineMedium),
+              const SizedBox(height: 10),
+              Text(
+                '${w.author} · ${w.chapterCount} 章',
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+              if (currentChapter != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Text('上次读到 ${currentChapter.title}'),
+                ),
+            ],
+          ),
+          'routes': _buildRouteSelector(),
+          'description': Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (w.tags.isNotEmpty)
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final tag in w.tags.take(6)) Chip(label: Text(tag)),
+                  ],
+                ),
+              const SizedBox(height: 12),
+              Text(
+                w.description,
+                maxLines: _descriptionExpanded ? null : 5,
+                overflow: _descriptionExpanded
+                    ? TextOverflow.visible
+                    : TextOverflow.ellipsis,
+              ),
+              TextButton(
+                onPressed: () => setState(
+                  () => _descriptionExpanded = !_descriptionExpanded,
+                ),
+                child: Text(_descriptionExpanded ? '收起简介' : '展开简介'),
+              ),
+              if (w.catalogueNotice.isNotEmpty)
+                Text(w.catalogueNotice, style: TextStyle(color: cs.error)),
+            ],
+          ),
+        },
+        feeds: {
+          'chapters': SliverMainAxisGroup(
+            slivers: [
+              SliverToBoxAdapter(
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '章节目录 · ${w.chapterCount} 章',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () =>
+                          setState(() => _chapterSortDesc = !_chapterSortDesc),
+                      child: Text(_chapterSortDesc ? '倒序' : '正序'),
+                    ),
+                  ],
+                ),
+              ),
+              chaptersSliver,
+              if (w.chapters.length > 100)
+                SliverToBoxAdapter(
+                  child: TextButton(
+                    onPressed: () =>
+                        setState(() => _showAllChapters = !_showAllChapters),
+                    child: Text(
+                      _showAllChapters ? '收起目录' : '查看全部 ${w.chapterCount} 章',
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        },
+      );
+      return CustomScrollView(
+        slivers: [
+          SliverAppBar(
+            pinned: true,
+            title: const Text('作品详情'),
+            actions: [
+              IconButton(
+                tooltip: bookmarked ? '取消收藏' : '收藏作品',
+                onPressed: () => bookshelf.toggle(w),
+                icon: Icon(bookmarked ? Icons.bookmark : Icons.bookmark_border),
+              ),
+            ],
+          ),
+          ...composer.slivers(custom),
+          const SliverToBoxAdapter(child: SizedBox(height: 28)),
+        ],
+      );
+    }
+    if (!AppDesign.of(context).original)
+      return _designDetail(w, bookmarked, bookshelf, chaptersSliver);
     return CustomScrollView(
       slivers: [
         SliverAppBar(
-          expandedHeight: (MediaQuery.sizeOf(context).height * .60).clamp(
-            380.0,
-            600.0,
-          ),
+          expandedHeight: InterfaceTheme.of(context).discoveryHero == 'compact'
+              ? 260
+              : (MediaQuery.sizeOf(context).height * .60).clamp(380.0, 600.0),
           pinned: true,
           leading: Padding(
             padding: const EdgeInsets.all(7),
@@ -525,85 +739,7 @@ class _WorkDetailScreenState extends State<WorkDetailScreen> with RouteAware {
             ),
           ),
         ),
-        SliverFixedExtentList(
-          itemExtent: 60,
-          delegate: SliverChildBuilderDelegate((ctx, i) {
-            final c = chaptersToShow[i];
-            final isProgress = c.id == _progressChapterId;
-            if (isProgress && !_hasScrolledToProgress) {
-              _hasScrolledToProgress = true;
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                final keyCtx = _progressChapterKey.currentContext;
-                if (keyCtx != null) {
-                  Scrollable.ensureVisible(
-                    keyCtx,
-                    alignment: 0.3,
-                    duration: const Duration(milliseconds: 300),
-                  );
-                }
-              });
-            }
-            final number = _chapterSortDesc ? allChapters.length - i : i + 1;
-            return Padding(
-              key: isProgress ? _progressChapterKey : null,
-              padding: const EdgeInsets.fromLTRB(16, 3, 16, 3),
-              child: Material(
-                color: isProgress
-                    ? cs.primary.withValues(alpha: .10)
-                    : cs.surfaceContainerLow.withValues(alpha: .60),
-                borderRadius: BorderRadius.circular(16),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(16),
-                  onTap: () => _openReader(w, c.id),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: 38,
-                          child: Text(
-                            number.toString().padLeft(2, '0'),
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: isProgress
-                                  ? cs.primary
-                                  : cs.onSurfaceVariant.withValues(alpha: .55),
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          child: Text(
-                            c.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: isProgress
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                              color: isProgress ? cs.primary : cs.onSurface,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Icon(
-                          isProgress
-                              ? Icons.play_circle_outline_rounded
-                              : Icons.chevron_right_rounded,
-                          size: isProgress ? 20 : 17,
-                          color: isProgress
-                              ? cs.primary
-                              : cs.onSurfaceVariant.withValues(alpha: .4),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            );
-          }, childCount: chaptersToShow.length),
-        ),
+        chaptersSliver,
         if (w.chapters.length > 100)
           SliverToBoxAdapter(
             child: Padding(
@@ -820,8 +956,235 @@ class _WorkDetailScreenState extends State<WorkDetailScreen> with RouteAware {
     );
   }
 
+  Widget _designDetail(
+    Work w,
+    bool bookmarked,
+    BookshelfStore bookshelf,
+    Widget chapters,
+  ) {
+    final apple = AppDesign.of(context).apple;
+    final cs = Theme.of(context).colorScheme;
+    final poster = SizedBox(
+      width: apple ? 144 : 96,
+      height: apple ? 204 : 136,
+      child: ProtectedImage(
+        ticketOrUrl: w.cover,
+        referer: _sourceInfo?.adapterConfig['cdn_referer']?.toString() ?? '',
+        borderRadius: BorderRadius.circular(apple ? 12 : 24),
+        placeholder: TitleCoverPlaceholder(title: w.title),
+      ),
+    );
+    final summary = apple
+        ? Column(
+            children: [
+              Center(child: poster),
+              const SizedBox(height: 20),
+              Text(
+                w.title,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 25,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -.6,
+                  color: cs.onSurface,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                [
+                  w.author,
+                  w.status,
+                  '${w.chapterCount} 章',
+                ].where((v) => v.isNotEmpty).join(' · '),
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
+              ),
+            ],
+          )
+        : Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              poster,
+              const SizedBox(width: 20),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      w.title,
+                      style: Theme.of(context).textTheme.headlineSmall
+                          ?.copyWith(
+                            fontWeight: apple
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                          ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      w.author.isEmpty ? '作者未提供' : w.author,
+                      style: TextStyle(color: cs.onSurfaceVariant),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      '${w.status} · ${w.chapterCount} 章',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          );
+    return CustomScrollView(
+      slivers: [
+        SliverAppBar(
+          pinned: true,
+          title: const Text('作品详情'),
+          actions: [
+            DesignIconButton(
+              icon: bookmarked ? Icons.bookmark : Icons.bookmark_outline,
+              label: bookmarked ? '取消收藏' : '收藏作品',
+              onPressed: () => bookshelf.toggle(w),
+            ),
+            DesignIconButton(
+              icon: Icons.alt_route,
+              label: '切换线路',
+              onPressed: _showRouteSheet,
+            ),
+          ],
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.all(16),
+          sliver: SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (apple)
+                  summary
+                else
+                  Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: cs.primaryContainer,
+                      borderRadius: const BorderRadius.only(
+                        topLeft: Radius.circular(36),
+                        topRight: Radius.circular(36),
+                        bottomLeft: Radius.circular(36),
+                        bottomRight: Radius.circular(12),
+                      ),
+                    ),
+                    child: summary,
+                  ),
+                const SizedBox(height: 20),
+                _buildRouteSelector(),
+                if (w.description.isNotEmpty) ...[
+                  const SizedBox(height: 20),
+                  Text('简介', style: Theme.of(context).textTheme.titleLarge),
+                  const SizedBox(height: 8),
+                  Text(
+                    w.description,
+                    maxLines: _descriptionExpanded ? null : 4,
+                    overflow: _descriptionExpanded
+                        ? TextOverflow.visible
+                        : TextOverflow.ellipsis,
+                    style: TextStyle(color: cs.onSurfaceVariant, height: 1.65),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(
+                      () => _descriptionExpanded = !_descriptionExpanded,
+                    ),
+                    child: Text(_descriptionExpanded ? '收起' : '展开'),
+                  ),
+                ],
+                if (w.catalogueNotice.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Text(
+                      w.catalogueNotice,
+                      style: TextStyle(color: cs.error),
+                    ),
+                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '章节目录',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: () =>
+                          setState(() => _chapterSortDesc = !_chapterSortDesc),
+                      icon: const Icon(Icons.sort),
+                      label: Text(_chapterSortDesc ? '倒序' : '正序'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        chapters,
+        if (w.chapters.length > 100)
+          SliverToBoxAdapter(
+            child: TextButton(
+              onPressed: () =>
+                  setState(() => _showAllChapters = !_showAllChapters),
+              child: Text(
+                _showAllChapters ? '收起目录' : '查看全部 ${w.chapterCount} 章',
+              ),
+            ),
+          ),
+        SliverToBoxAdapter(child: SizedBox(height: apple ? 120 : 24)),
+      ],
+    );
+  }
+
   Widget _buildReadingDock(Work work) {
     final cs = Theme.of(context).colorScheme;
+    if (!AppDesign.of(context).original) {
+      final controls = Row(
+        children: [
+          DesignIconButton(
+            icon: Icons.download_outlined,
+            label: '下载章节',
+            tonal: true,
+            onPressed: work.chapters.isEmpty
+                ? null
+                : () => _showDownloadSheet(work),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: DesignPrimaryButton(
+              label: _progressChapterId != null ? '继续阅读' : '开始阅读',
+              icon: Icons.play_arrow_rounded,
+              onPressed: () => _startReading(work),
+            ),
+          ),
+        ],
+      );
+      return SafeArea(
+        top: false,
+        minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+        child: AppDesign.of(context).apple
+            ? NavigationGlass(
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: controls,
+                ),
+              )
+            : Material(
+                color: cs.secondaryContainer,
+                borderRadius: BorderRadius.circular(32),
+                child: Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: controls,
+                ),
+              ),
+      );
+    }
     return DecoratedBox(
       decoration: BoxDecoration(
         color: Theme.of(context).scaffoldBackgroundColor,
@@ -907,7 +1270,8 @@ class _WorkDetailScreenState extends State<WorkDetailScreen> with RouteAware {
     }
   }
 
-  void _showDownloadSheet(Work w) {
+  void _showDownloadSheet(Work w) async {
+    if (!await ensureDownloadLocation(context) || !mounted) return;
     if (_sourceInfo == null || !_sourceInfo!.ready) {
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('暂时无法下载，请稍后重试')));
@@ -1134,7 +1498,7 @@ class _DownloadSheetState extends State<_DownloadSheet> {
         const SnackBar(content: Text('下载任务已开始，可在下载页查看进度')),
       );
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(e.toString())));
+      messenger.showSnackBar(SnackBar(content: Text(operationError(e))));
     }
   }
 }

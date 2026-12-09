@@ -1,16 +1,22 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/system_ui_controller.dart';
 import '../widgets/cover_stage.dart';
 import '../widgets/cover_atmosphere.dart';
 import '../stores/content_store.dart';
+import '../models/interface_theme.dart';
+import '../models/app_design.dart';
+import '../widgets/modern_surfaces.dart';
+
+import 'package:flutter/rendering.dart';
 
 import 'package:provider/provider.dart';
 
 /// 主导航壳：底部导航 + IndexedStack 保活的子页面
 ///
-/// 5 个 Tab：本地 / 书架 / 发现 / 插件 / 我的
+/// 5 个 Tab：本地 / 书架 / 发现 / 插件 / 设置
 /// 使用 [StatefulNavigationShell] 切换 Tab 时不销毁页面、不重复拉网。
 class MainShell extends StatefulWidget {
   const MainShell({super.key, required this.navigationShell});
@@ -39,6 +45,7 @@ class _MainShellState extends State<MainShell>
   ).animate(_tabCurve);
   late int _lastBranchIndex;
   bool _reduceMotion = false;
+  bool _dockCompact = false;
   static const _destinations = <NavigationDestination>[
     NavigationDestination(
       icon: Icon(Icons.auto_stories_outlined),
@@ -61,9 +68,9 @@ class _MainShellState extends State<MainShell>
       label: '插件',
     ),
     NavigationDestination(
-      icon: Icon(Icons.person_outline),
-      selectedIcon: Icon(Icons.person),
-      label: '我的',
+      icon: Icon(Icons.settings_outlined),
+      selectedIcon: Icon(Icons.settings),
+      label: '设置',
     ),
   ];
 
@@ -100,6 +107,7 @@ class _MainShellState extends State<MainShell>
     super.didUpdateWidget(oldWidget);
     if (_lastBranchIndex != widget.navigationShell.currentIndex) {
       _lastBranchIndex = widget.navigationShell.currentIndex;
+      _dockCompact = false;
       if (!_reduceMotion) _tabMotion.forward(from: 0);
     }
   }
@@ -114,6 +122,96 @@ class _MainShellState extends State<MainShell>
 
   @override
   Widget build(BuildContext context) {
+    final layout = InterfaceTheme.of(context);
+    final order = layout.navigationOrder;
+    final design = AppDesign.of(context);
+    if (design.apple && layout.navigation == 'floating') {
+      const icons = [
+        CupertinoIcons.book,
+        CupertinoIcons.bookmark,
+        CupertinoIcons.compass,
+        CupertinoIcons.square_grid_2x2,
+        CupertinoIcons.settings,
+      ];
+      return Scaffold(
+        extendBody: true,
+        body: NotificationListener<UserScrollNotification>(
+          onNotification: (event) {
+            if (event.depth == 0 &&
+                event.metrics.axis == Axis.vertical &&
+                event.direction != ScrollDirection.idle) {
+              final compact = event.direction == ScrollDirection.reverse;
+              if (_dockCompact != compact)
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted) setState(() => _dockCompact = compact);
+                });
+            }
+            return false;
+          },
+          child: widget.navigationShell,
+        ),
+        bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom > 0
+            ? null
+            : LiquidNavigationDock(
+                selected: order.indexOf(widget.navigationShell.currentIndex),
+                compact: _dockCompact,
+                items: [
+                  for (final i in order)
+                    (icon: icons[i], label: _destinations[i].label),
+                ],
+                onSelected: (index) =>
+                    widget.navigationShell.goBranch(order[index]),
+                onSearch: () => context.push('/search'),
+              ),
+      );
+    }
+
+    if (layout.navigation != 'floating' || design.google) {
+      final rail =
+          (layout.navigation == 'rail' &&
+              MediaQuery.sizeOf(context).width >= 600) ||
+          (design.google && MediaQuery.sizeOf(context).width >= 840);
+      void select(int index) => widget.navigationShell.goBranch(order[index]);
+      final selected = order.indexOf(widget.navigationShell.currentIndex);
+      return Scaffold(
+        body: Row(
+          children: [
+            if (rail)
+              SafeArea(
+                child: NavigationRail(
+                  selectedIndex: selected,
+                  onDestinationSelected: select,
+                  labelType: NavigationRailLabelType.all,
+                  destinations: [
+                    for (final i in order)
+                      NavigationRailDestination(
+                        icon: _destinations[i].icon,
+                        selectedIcon: _destinations[i].selectedIcon,
+                        label: Text(_destinations[i].label),
+                      ),
+                  ],
+                ),
+              ),
+            Expanded(child: widget.navigationShell),
+          ],
+        ),
+        bottomNavigationBar: rail
+            ? null
+            : Padding(
+                padding: design.google
+                    ? const EdgeInsets.fromLTRB(12, 0, 12, 10)
+                    : EdgeInsets.zero,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(design.google ? 32 : 0),
+                  child: NavigationBar(
+                    selectedIndex: selected,
+                    onDestinationSelected: select,
+                    destinations: [for (final i in order) _destinations[i]],
+                  ),
+                ),
+              ),
+      );
+    }
     final content = context.watch<ContentStore>();
     final cover = content.featuredItem['cover']?.toString() ?? '';
     return CoverAtmosphere(
@@ -149,7 +247,7 @@ class _MainShellState extends State<MainShell>
                     height: 64,
                     child: Row(
                       children: [
-                        for (var i = 0; i < _destinations.length; i++)
+                        for (final i in order)
                           Expanded(
                             child: Semantics(
                               selected:

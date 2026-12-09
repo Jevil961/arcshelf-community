@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 
 import '../../../services/apk_plugin_manifest.dart';
+import '../../source_read_error.dart';
 import '../base_provider.dart';
 
 /// The only compiled adapter for APK extensions. Executable code stays in the plugin UID.
@@ -41,15 +42,23 @@ class AndroidPluginProvider extends BaseProvider with HttpMixin {
   Future<dynamic> _call(String method, Map<String, dynamic> args) async {
     _authorize();
     final c = definition.config;
-    final response = await _channel.invokeMethod<String>('execute', {
-      'package': c['package'],
-      'certificate': c['plugin_certificate'],
-      'version': c['plugin_version'],
-      'sha256': c['plugin_sha256'],
-      'source': c['plugin_source'],
-      'method': method,
-      'args': args,
-    });
+    String? response;
+    try {
+      response = await _channel.invokeMethod<String>('execute', {
+        'package': c['package'],
+        'certificate': c['plugin_certificate'],
+        'version': c['plugin_version'],
+        'sha256': c['plugin_sha256'],
+        'source': c['plugin_source'],
+        'method': method,
+        'args': args,
+      });
+    } on PlatformException catch (error) {
+      if (pluginHostRejected(error.message ?? '')) {
+        throw StateError(sourceReadErrorMessage(error.message!));
+      }
+      rethrow;
+    }
     _authorize();
     if (response == null || utf8.encode(response).length > 8 * 1024 * 1024) {
       throw const FormatException('插件返回无效数据');

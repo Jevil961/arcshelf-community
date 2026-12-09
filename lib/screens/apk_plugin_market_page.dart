@@ -1,8 +1,12 @@
+import '../widgets/design_ui.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/apk_plugin_manifest.dart';
+import '../services/plugin_feedback.dart';
+import '../widgets/plugin_use_actions.dart';
 import '../stores/apk_plugin_store.dart';
 import '../widgets/studio_ui.dart';
 import '../widgets/apk_plugin_icon.dart';
@@ -52,7 +56,7 @@ class _ApkPluginMarketPageState extends State<ApkPluginMarketPage> {
     } on PlatformException catch (e) {
       _message(e.message ?? '插件操作失败');
     } catch (e) {
-      _message(e.toString().replaceFirst('Bad state: ', ''));
+      _message(pluginErrorText(e));
     } finally {
       _busy.remove(id);
       if (mounted) {
@@ -414,8 +418,10 @@ class _ApkPluginMarketPageState extends State<ApkPluginMarketPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        PluginUseButton(store: store, plugin: p),
+        const SizedBox(height: 10),
         if (trusted)
-          SwitchListTile.adaptive(
+          DesignSwitchTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('启用插件'),
             subtitle: Text(

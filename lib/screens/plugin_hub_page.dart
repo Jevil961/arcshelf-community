@@ -1,3 +1,10 @@
+import '../widgets/template_sections.dart';
+
+import 'package:flutter/cupertino.dart';
+
+import '../models/app_design.dart';
+import '../widgets/design_ui.dart';
+
 import 'dart:convert';
 
 import 'package:file_selector/file_selector.dart';
@@ -8,7 +15,13 @@ import 'package:go_router/go_router.dart';
 import '../core/rules/rule_source.dart';
 import '../stores/apk_plugin_store.dart';
 import '../stores/json_plugin_store.dart';
+import '../services/plugin_feedback.dart';
+import '../widgets/apk_plugin_icon.dart';
 import '../widgets/studio_ui.dart';
+import '../widgets/plugin_layout.dart';
+import '../models/interface_theme.dart';
+import '../widgets/plugin_use_actions.dart';
+import '../services/apk_plugin_manifest.dart';
 
 class PluginHubPage extends StatefulWidget {
   const PluginHubPage({super.key, this.jsonStore, this.apkStore});
@@ -34,7 +47,7 @@ class _PluginHubPageState extends State<PluginHubPage> {
   void _error(Object error) {
     if (mounted) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(error.toString())));
+          .showSnackBar(SnackBar(content: Text(pluginErrorText(error))));
     }
   }
 
@@ -162,7 +175,7 @@ class _PluginHubPageState extends State<PluginHubPage> {
     }
   }
 
-  void _add() => showModalBottomSheet<void>(
+  void _add({bool sourcesOnly = false}) => showModalBottomSheet<void>(
     context: context,
     useSafeArea: true,
     builder: (sheet) => SingleChildScrollView(
@@ -170,11 +183,11 @@ class _PluginHubPageState extends State<PluginHubPage> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Padding(
-            padding: EdgeInsets.all(12),
+          Padding(
+            padding: const EdgeInsets.all(12),
             child: Text(
-              '添加来源',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+              sourcesOnly ? '导入书源／图源' : '添加插件与书源',
+              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
             ),
           ),
           for (final option in <(IconData, String, String, VoidCallback)>[
@@ -186,18 +199,26 @@ class _PluginHubPageState extends State<PluginHubPage> {
             ),
             (Icons.data_object_rounded, '本地 JSON', '导入文件或来源合集', _file),
             (Icons.content_paste_rounded, '粘贴规则', '解析剪贴板中的 JSON', _paste),
-            (
-              Icons.android_rounded,
-              'APK 插件',
-              '安装与管理 ArcShelf API 1 扩展',
-              () => context.push('/plugins/apk'),
-            ),
-            (
-              Icons.inventory_2_outlined,
-              'APK 仓库',
-              '添加 GitHub 或 HTTPS 插件仓库',
-              () => context.push('/plugins/repositories'),
-            ),
+            if (!sourcesOnly) ...[
+              (
+                Icons.palette_outlined,
+                '主题与阅读外观',
+                '预览、导入与管理独立主题',
+                () => context.push('/plugins/themes'),
+              ),
+              (
+                Icons.android_rounded,
+                'APK 插件',
+                '安装与管理 ArcShelf API 1 扩展',
+                () => context.push('/plugins/apk'),
+              ),
+              (
+                Icons.inventory_2_outlined,
+                'APK 仓库',
+                '添加 GitHub 或 HTTPS 插件仓库',
+                () => context.push('/plugins/repositories'),
+              ),
+            ],
           ])
             ListTile(
               leading: Icon(option.$1),
@@ -317,6 +338,20 @@ class _PluginHubPageState extends State<PluginHubPage> {
     ),
   );
 
+  Future<void> _apkAction(String action, InstalledApkPlugin plugin) async {
+    try {
+      if (action == 'toggle')
+        await apk.setEnabled(plugin.package, !apk.enabled(plugin.package));
+      if (action == 'uninstall') await apk.uninstall(plugin.package);
+      if (action == 'update') {
+        final entry = apk.entry(plugin.package);
+        if (entry != null) await apk.installFromMarket(entry);
+      }
+    } catch (e) {
+      _error(e);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: Listenable.merge([store, apk]),
@@ -325,392 +360,493 @@ class _PluginHubPageState extends State<PluginHubPage> {
       final records = store.records
           .where(
             (r) =>
-                _filter == 'all' ||
-                (_filter == 'enabled' ? r.enabled : r.rule.type == _filter),
-          )
-          .where(
-            (r) =>
-                _query.isEmpty ||
-                '${r.rule.name} ${r.rule.baseUrl} ${r.rule.author}'
-                    .toLowerCase()
-                    .contains(_query),
+                (_filter == 'all' ||
+                    (_filter == 'enabled'
+                        ? r.enabled
+                        : r.rule.type == _filter)) &&
+                (_query.isEmpty ||
+                    '${r.rule.name} ${r.rule.baseUrl} ${r.rule.author}'
+                        .toLowerCase()
+                        .contains(_query)),
           )
           .toList();
-      final enabled = store.enabledCount;
+      final plugins = apk.installed
+          .where(
+            (p) =>
+                (_filter != 'enabled' || apk.usable(p)) &&
+                (_filter == 'all' ||
+                    _filter == 'enabled' ||
+                    p.descriptor.sources.any(
+                      (s) => s['content_type'] == _filter,
+                    )) &&
+                (_query.isEmpty ||
+                    '${p.descriptor.name} ${p.descriptor.author}'
+                        .toLowerCase()
+                        .contains(_query)),
+          )
+          .toList();
+      final ready = store.enabledCount + apk.installed.where(apk.usable).length;
       return Scaffold(
         body: SafeArea(
           bottom: false,
           child: CustomScrollView(
-            slivers: [
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
-                sliver: SliverToBoxAdapter(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '插件',
-                              style: Theme.of(context).textTheme.headlineLarge
-                                  ?.copyWith(fontWeight: FontWeight.w700),
-                            ),
+            slivers: templateSections(context, 'plugins', {
+              'header': [
+                if (!AppDesign.of(context).original)
+                  DesignSliverHeader(
+                    title: '插件',
+                    compact: true,
+                    actions: [
+                      DesignIconButton(
+                        icon: Icons.extension_outlined,
+                        label: '功能扩展',
+                        onPressed: () => context.push('/features'),
+                      ),
+                      DesignIconButton(
+                        icon: Icons.add,
+                        label: '添加插件与书源',
+                        onPressed: _busy ? null : _add,
+                      ),
+                      PopupMenuButton<String>(
+                        tooltip: '插件工具',
+                        onSelected: (route) => context.push(route),
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(
+                            value: '/plugins/themes',
+                            child: Text('主题与阅读外观'),
                           ),
-                          IconButton(
-                            tooltip: '插件使用说明',
-                            onPressed: () => context.push('/help'),
-                            icon: const Icon(Icons.help_outline_rounded),
+                          PopupMenuItem(
+                            value: '/plugins/repositories',
+                            child: Text('插件仓库'),
                           ),
-                          IconButton.filledTonal(
-                            tooltip: '添加来源',
-                            onPressed: _busy ? null : _add,
-                            icon: const Icon(Icons.add_rounded),
-                          ),
+                          PopupMenuItem(value: '/help', child: Text('使用说明')),
                         ],
                       ),
-                      const SizedBox(height: 10),
-                      Text(
-                        '把喜欢的内容，接进自己的书库',
-                        style: TextStyle(
-                          fontSize: 15,
-                          color: cs.onSurfaceVariant,
-                          height: 1.5,
-                        ),
-                      ),
-                      const SizedBox(height: 24),
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(22),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(28),
-                          gradient: LinearGradient(
-                            colors: [
-                              cs.primaryContainer.withValues(alpha: .6),
-                              cs.tertiaryContainer.withValues(alpha: .28),
-                            ],
-                          ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(
-                              Icons.extension_rounded,
-                              color: cs.primary,
-                              size: 32,
-                            ),
-                            const SizedBox(height: 18),
-                            Text(
-                              enabled == 0
-                                  ? '你的来源，由你选择'
-                                  : '$enabled 个 JSON 来源已启用',
-                              style: const TextStyle(
-                                fontSize: 23,
-                                fontWeight: FontWeight.w600,
-                                height: 1.3,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            const Text(
-                              '支持网络规则与独立 APK 插件\n首次使用没有预装来源',
-                              style: TextStyle(fontSize: 14, height: 1.65),
-                            ),
-                            const SizedBox(height: 20),
-                            FilledButton.icon(
-                              onPressed: _busy ? null : _add,
-                              icon: _busy
-                                  ? const SizedBox(
-                                      width: 18,
-                                      height: 18,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    )
-                                  : const Icon(Icons.add_rounded),
-                              label: Text(_busy ? '正在解析' : '添加来源'),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _LinkCard(
-                              icon: Icons.android_rounded,
-                              title: '插件市场',
-                              subtitle: '发现漫画与小说插件',
-                              onTap: () => context.push('/plugins/apk'),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: _LinkCard(
-                              icon: Icons.inventory_2_outlined,
-                              title: '插件仓库',
-                              subtitle: apk.repositories.repositories.isEmpty
-                                  ? '添加 ArcShelf 仓库'
-                                  : '${apk.repositories.repositories.length} 个已添加',
-                              onTap: () =>
-                                  context.push('/plugins/repositories'),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 28),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'JSON 来源',
-                              style: Theme.of(context).textTheme.titleLarge
-                                  ?.copyWith(fontWeight: FontWeight.w600),
-                            ),
-                          ),
-                          if (records.isNotEmpty)
-                            PopupMenuButton<bool>(
-                              tooltip: '批量管理当前筛选',
-                              icon: const Icon(
-                                Icons.playlist_add_check_rounded,
-                              ),
-                              enabled: !_busy,
-                              itemBuilder: (_) => [
-                                PopupMenuItem(
-                                  value: true,
-                                  child: Text('启用这 ${records.length} 个来源'),
-                                ),
-                                PopupMenuItem(
-                                  value: false,
-                                  child: Text('停用这 ${records.length} 个来源'),
-                                ),
-                              ],
-                              onSelected: (enabled) async {
-                                setState(() => _busy = true);
-                                try {
-                                  await store.setEnabledMany(
-                                    records.map((r) => r.rule.id),
-                                    enabled,
-                                  );
-                                } catch (error) {
-                                  _error(error);
-                                } finally {
-                                  if (mounted) setState(() => _busy = false);
-                                }
-                              },
-                            ),
-                          if (store.records.isNotEmpty)
-                            IconButton(
-                              tooltip: '导出所有 JSON 来源',
-                              onPressed: () async {
-                                await Clipboard.setData(
-                                  ClipboardData(text: store.exportJson()),
-                                );
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text('来源 JSON 已复制'),
-                                    ),
-                                  );
-                                }
-                              },
-                              icon: const Icon(Icons.ios_share_rounded),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: [
-                            for (final filter in [
-                              ('all', '全部'),
-                              ('enabled', '已启用'),
-                              ('comic', '漫画'),
-                              ('novel', '小说'),
-                            ])
-                              Padding(
-                                padding: const EdgeInsets.only(right: 8),
-                                child: ChoiceChip(
-                                  label: Text(filter.$2),
-                                  selected: _filter == filter.$1,
-                                  onSelected: (_) =>
-                                      setState(() => _filter = filter.$1),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      TextField(
-                        controller: _queryController,
-                        decoration: InputDecoration(
-                          prefixIcon: const Icon(Icons.search_rounded),
-                          hintText: '搜索名称、作者或域名',
-                          suffixIcon: _query.isEmpty
-                              ? null
-                              : IconButton(
-                                  tooltip: '清空筛选',
-                                  icon: const Icon(Icons.close_rounded),
-                                  onPressed: () {
-                                    _queryController.clear();
-                                    setState(() => _query = '');
-                                  },
-                                ),
-                        ),
-                        onChanged: (value) =>
-                            setState(() => _query = value.trim().toLowerCase()),
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        '显示 ${records.length} / ${store.records.length} 个来源',
-                      ),
-                      if (store.error != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 14),
-                          child: Text(
-                            store.error!,
-                            style: TextStyle(color: cs.error),
-                          ),
-                        ),
                     ],
-                  ),
-                ),
-              ),
-              if (records.isEmpty)
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(24, 12, 24, 42),
-                  sliver: SliverToBoxAdapter(
-                    child: Column(
-                      children: [
-                        Icon(Icons.data_object_rounded, size: 44),
-                        SizedBox(height: 16),
-                        Text(
-                          store.records.isEmpty ? '还没有添加来源' : '没有匹配的来源',
-                          style: TextStyle(
-                            fontSize: 19,
-                            fontWeight: FontWeight.w600,
-                          ),
+                  )
+                else
+                  SliverToBoxAdapter(
+                    child: StudioPageHeader(
+                      title: '插件',
+                      subtitle:
+                          '$ready 已启用 · ${apk.installed.length + store.records.length} 已安装',
+                      actions: [
+                        IconButton(
+                          tooltip: '功能扩展',
+                          onPressed: () => context.push('/features'),
+                          icon: const Icon(Icons.extension_outlined),
                         ),
-                        SizedBox(height: 8),
-                        Text(
-                          store.records.isEmpty
-                              ? '从网络链接、本地文件或剪贴板导入\n小说和漫画使用同一套阅读体验'
-                              : '试试其他关键词，或切换上方筛选',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: 14, height: 1.6),
+                        IconButton.filledTonal(
+                          tooltip: '添加插件与书源',
+                          onPressed: _busy ? null : _add,
+                          icon: const Icon(Icons.add_rounded),
+                        ),
+                        PopupMenuButton<String>(
+                          tooltip: '插件工具',
+                          onSelected: (route) => context.push(route),
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(
+                              value: '/plugins/themes',
+                              child: Text('主题与阅读外观'),
+                            ),
+                            PopupMenuItem(
+                              value: '/plugins/repositories',
+                              child: Text('插件仓库'),
+                            ),
+                            PopupMenuItem(value: '/help', child: Text('使用说明')),
+                          ],
                         ),
                       ],
                     ),
                   ),
-                )
-              else
+              ],
+              'controls': [
                 SliverPadding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  sliver: SliverList.builder(
-                    itemCount: records.length,
-                    itemBuilder: (context, index) {
-                      final record = records[index], rule = record.rule;
-                      return Padding(
-                        key: ValueKey(rule.id),
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: StudioPanel(
-                          padding: EdgeInsets.zero,
-                          child: ListTile(
-                            contentPadding: const EdgeInsets.fromLTRB(
-                              16,
-                              8,
-                              10,
-                              8,
-                            ),
-                            leading: Container(
-                              width: 46,
-                              height: 46,
-                              decoration: BoxDecoration(
-                                color: cs.secondaryContainer,
-                                borderRadius: BorderRadius.circular(15),
+                  padding: const EdgeInsets.fromLTRB(22, 0, 22, 12),
+                  sliver: SliverToBoxAdapter(
+                    child: Column(
+                      children: [
+                        if (AppDesign.of(context).apple)
+                          DesignGroup(
+                            children: [
+                              ListTile(
+                                leading: const Icon(
+                                  CupertinoIcons.square_grid_2x2,
+                                ),
+                                title: const Text('插件市场'),
+                                trailing: const Icon(
+                                  CupertinoIcons.chevron_forward,
+                                  size: 16,
+                                ),
+                                onTap: () => context.push('/plugins/apk'),
                               ),
-                              child: Icon(
-                                rule.type == 'comic'
-                                    ? Icons.auto_stories_rounded
-                                    : Icons.menu_book_rounded,
-                                color: cs.onSecondaryContainer,
+                              ListTile(
+                                key: const ValueKey('import_sources'),
+                                leading: const Icon(CupertinoIcons.doc_text),
+                                title: const Text('导入书源与图源'),
+                                trailing: const Icon(
+                                  CupertinoIcons.chevron_forward,
+                                  size: 16,
+                                ),
+                                onTap: _busy
+                                    ? null
+                                    : () => _add(sourcesOnly: true),
                               ),
-                            ),
-                            title: Text(
-                              rule.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
+                            ],
+                          )
+                        else
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: PluginShortcut(
+                                  icon: Icons.storefront_outlined,
+                                  title: '插件市场',
+                                  subtitle: '发现更多扩展',
+                                  highlight: true,
+                                  onTap: () => context.push('/plugins/apk'),
+                                ),
                               ),
-                            ),
-                            subtitle: Text(
-                              store.health[rule.id] ??
-                                  '${rule.format} · ${rule.type == 'comic' ? '漫画' : '小说'}${rule.legacyHttp ? ' · HTTP' : ''}',
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 13, height: 1.5),
-                            ),
-                            onTap: () => _details(record),
-                            trailing: Switch(
-                              value: record.enabled,
-                              onChanged: (enabled) async {
-                                try {
-                                  await store.setEnabled(rule.id, enabled);
-                                } catch (e) {
-                                  _error(e);
-                                }
-                              },
-                            ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: PluginShortcut(
+                                  key: const ValueKey('import_sources'),
+                                  icon: Icons.data_object_rounded,
+                                  title: '导入书源',
+                                  subtitle: '小说与漫画图源',
+                                  onTap: _busy
+                                      ? null
+                                      : () => _add(sourcesOnly: true),
+                                ),
+                              ),
+                            ],
                           ),
+                        const SizedBox(height: 16),
+                        DesignSearchField(
+                          controller: _queryController,
+                          hint: '搜索插件与书源',
+                          onChanged: (v) =>
+                              setState(() => _query = v.trim().toLowerCase()),
+                          onClear: () => setState(() => _query = ''),
                         ),
-                      );
-                    },
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: !AppDesign.of(context).original
+                                  ? DesignSegments<String>(
+                                      labels: const {
+                                        'all': '全部',
+                                        'enabled': '已启用',
+                                        'comic': '漫画',
+                                        'novel': '小说',
+                                      },
+                                      selected: _filter,
+                                      onChanged: (v) =>
+                                          setState(() => _filter = v),
+                                    )
+                                  : SingleChildScrollView(
+                                      scrollDirection: Axis.horizontal,
+                                      child: Row(
+                                        children: [
+                                          for (final f in [
+                                            ('all', '全部'),
+                                            ('enabled', '已启用'),
+                                            ('comic', '漫画'),
+                                            ('novel', '小说'),
+                                          ])
+                                            Padding(
+                                              padding: const EdgeInsets.only(
+                                                right: 6,
+                                              ),
+                                              child: PluginFilterChip(
+                                                label: f.$2,
+                                                selected: _filter == f.$1,
+                                                onSelected: () => setState(
+                                                  () => _filter = f.$1,
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                            ),
+                            if (records.isNotEmpty)
+                              PopupMenuButton<String>(
+                                tooltip: '批量管理 JSON 来源',
+                                onSelected: (a) async {
+                                  try {
+                                    if (a == 'export') {
+                                      await Clipboard.setData(
+                                        ClipboardData(text: store.exportJson()),
+                                      );
+                                    } else {
+                                      await store.setEnabledMany(
+                                        records.map((r) => r.rule.id),
+                                        a == 'on',
+                                      );
+                                    }
+                                  } catch (e) {
+                                    _error(e);
+                                  }
+                                },
+                                itemBuilder: (_) => [
+                                  PopupMenuItem(
+                                    value: 'on',
+                                    child: Text(
+                                      '启用这 ${records.length} 个 JSON 来源',
+                                    ),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'off',
+                                    child: Text(
+                                      '停用这 ${records.length} 个 JSON 来源',
+                                    ),
+                                  ),
+                                  const PopupMenuItem(
+                                    value: 'export',
+                                    child: Text('导出 JSON 来源'),
+                                  ),
+                                ],
+                              ),
+                          ],
+                        ),
+                        if (store.error != null)
+                          Text(store.error!, style: TextStyle(color: cs.error)),
+                      ],
+                    ),
                   ),
                 ),
-              const SliverToBoxAdapter(child: SizedBox(height: 24)),
-            ],
+              ],
+              'apk': [
+                SliverList.builder(
+                  itemCount: plugins.length,
+                  itemBuilder: (context, i) {
+                    final plugin = plugins[i],
+                        update = apk.entry(plugins[i].package);
+                    final active = apk.usable(plugin),
+                        hasUpdate =
+                            update != null &&
+                            update.status == 'ready' &&
+                            update.versionCode > plugin.versionCode;
+                    return Padding(
+                      key: ValueKey(plugin.package),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 22,
+                        vertical: 5,
+                      ),
+                      child: Material(
+                        color: cs.surfaceContainerLow,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(
+                            AppDesign.of(context).apple
+                                ? 22
+                                : AppDesign.of(context).google
+                                ? 28
+                                : InterfaceTheme.of(context).radius,
+                          ),
+                          side: BorderSide(
+                            color: cs.outlineVariant.withValues(alpha: .15),
+                          ),
+                        ),
+                        child: ListTile(
+                          contentPadding: const EdgeInsets.fromLTRB(
+                            13,
+                            7,
+                            3,
+                            7,
+                          ),
+                          leading: ApkPluginIcon(
+                            descriptor: plugin.descriptor,
+                            bytes: plugin.icon,
+                            size: 42,
+                          ),
+                          title: Text(
+                            plugin.descriptor.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          subtitle: Text(
+                            'v${plugin.versionName} · ${active
+                                ? '已启用'
+                                : apk.enabled(plugin.package)
+                                ? '待启用'
+                                : '已停用'}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (hasUpdate)
+                                IconButton(
+                                  tooltip: '更新插件',
+                                  onPressed: () => _apkAction('update', plugin),
+                                  icon: Icon(
+                                    Icons.upgrade_rounded,
+                                    color: cs.primary,
+                                  ),
+                                ),
+                              PluginUseButton(
+                                store: apk,
+                                plugin: plugin,
+                                compact: !AppDesign.of(context).original,
+                                iconOnly:
+                                    AppDesign.of(context).original ||
+                                    MediaQuery.sizeOf(context).width < 350 ||
+                                    MediaQuery.textScalerOf(context).scale(14) >
+                                        18,
+                              ),
+                              PopupMenuButton<String>(
+                                tooltip: '管理${plugin.descriptor.name}',
+                                onSelected: (a) => _apkAction(a, plugin),
+                                itemBuilder: (_) => [
+                                  if (apk.trusted(plugin))
+                                    PopupMenuItem(
+                                      value: 'toggle',
+                                      child: Text(
+                                        apk.enabled(plugin.package)
+                                            ? '停用'
+                                            : '启用',
+                                      ),
+                                    ),
+                                  if (hasUpdate)
+                                    PopupMenuItem(
+                                      value: 'update',
+                                      child: Text('更新到 ${update.versionName}'),
+                                    ),
+                                  const PopupMenuItem(
+                                    value: 'uninstall',
+                                    child: Text('卸载'),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
+              'json': [
+                SliverList.builder(
+                  itemCount: records.length,
+                  itemBuilder: (context, i) {
+                    final record = records[i], rule = record.rule;
+                    return Padding(
+                      key: ValueKey(rule.id),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 22,
+                        vertical: 5,
+                      ),
+                      child: Material(
+                        color: cs.surfaceContainerLow,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(
+                            AppDesign.of(context).apple
+                                ? 22
+                                : AppDesign.of(context).google
+                                ? 28
+                                : InterfaceTheme.of(context).radius,
+                          ),
+                          side: BorderSide(
+                            color: cs.outlineVariant.withValues(alpha: .15),
+                          ),
+                        ),
+                        child: ListTile(
+                          contentPadding: const EdgeInsets.fromLTRB(
+                            13,
+                            7,
+                            8,
+                            7,
+                          ),
+                          leading: Icon(
+                            rule.type == 'comic'
+                                ? Icons.auto_stories_outlined
+                                : Icons.menu_book_outlined,
+                          ),
+                          title: Text(
+                            rule.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          subtitle: Text(
+                            store.health[rule.id] ??
+                                '${rule.format} · ${rule.type == 'comic' ? '漫画' : '小说'} · ${record.enabled ? '已启用' : '已停用'}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: cs.onSurfaceVariant,
+                            ),
+                          ),
+                          onTap: () => _details(record),
+                          trailing: DesignSwitch(
+                            value: record.enabled,
+                            onChanged: (v) async {
+                              try {
+                                await store.setEnabled(rule.id, v);
+                              } catch (e) {
+                                _error(e);
+                              }
+                            },
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ],
+              'empty': [
+                if (records.isEmpty && plugins.isEmpty)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.all(28),
+                      child: Column(
+                        children: [
+                          const Icon(Icons.extension_outlined, size: 36),
+                          const SizedBox(height: 12),
+                          Text(
+                            store.records.isEmpty && apk.installed.isEmpty
+                                ? '还没有安装内容插件'
+                                : '没有匹配的插件',
+                          ),
+                          const SizedBox(height: 12),
+                          FilledButton.icon(
+                            onPressed: () => context.push('/plugins/apk'),
+                            icon: const Icon(Icons.storefront_outlined),
+                            label: const Text('浏览插件市场'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+              'footer': [
+                SliverToBoxAdapter(
+                  child: SizedBox(
+                    height: AppDesign.of(context).apple ? 120 : 24,
+                  ),
+                ),
+              ],
+            }),
           ),
         ),
       );
     },
-  );
-}
-
-class _LinkCard extends StatelessWidget {
-  const _LinkCard({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-  });
-  final IconData icon;
-  final String title, subtitle;
-  final VoidCallback onTap;
-  @override
-  Widget build(BuildContext context) => StudioPanel(
-    padding: EdgeInsets.zero,
-    child: InkWell(
-      borderRadius: BorderRadius.circular(24),
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon),
-            const SizedBox(height: 16),
-            Text(
-              title,
-              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
-            ),
-            const SizedBox(height: 4),
-            Text(subtitle, style: const TextStyle(fontSize: 13)),
-          ],
-        ),
-      ),
-    ),
   );
 }
 

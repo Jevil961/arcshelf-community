@@ -10,6 +10,7 @@ class DeviceConditionsSnapshot {
     required this.batteryPercent,
     required this.charging,
     required this.availableBytes,
+    this.lowRam = false,
   });
 
   factory DeviceConditionsSnapshot.fromMap(Map<Object?, Object?> map) =>
@@ -20,6 +21,7 @@ class DeviceConditionsSnapshot {
         batteryPercent: (map['batteryPercent'] as num?)?.toInt() ?? -1,
         charging: map['charging'] == true,
         availableBytes: (map['availableBytes'] as num?)?.toInt() ?? -1,
+        lowRam: map['lowRam'] == true,
       );
 
   final bool connected;
@@ -28,6 +30,7 @@ class DeviceConditionsSnapshot {
   final int batteryPercent;
   final bool charging;
   final int availableBytes;
+  final bool lowRam;
 }
 
 class DownloadPolicyException implements Exception {

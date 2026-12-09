@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 
+import '../core/performance_tier.dart';
+
 /// Bounded motion shared by the studio UI. Respect both Android's animation
 /// preference and accessibility services that ask for simpler navigation.
 abstract final class StudioMotion {
   static bool reduceOf(BuildContext context) {
     final media = MediaQuery.maybeOf(context);
-    return media?.disableAnimations == true ||
+    return PerformanceConfig.powerSave ||
+        media?.disableAnimations == true ||
         media?.accessibleNavigation == true;
   }
 }

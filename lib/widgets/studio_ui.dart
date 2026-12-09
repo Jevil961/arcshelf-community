@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import 'studio_motion.dart';
+import '../models/interface_theme.dart';
+import '../models/app_design.dart';
 
 /// Shared visual vocabulary for the collection, discovery and account pages.
 class StudioPageHeader extends StatelessWidget implements PreferredSizeWidget {
@@ -23,6 +25,7 @@ class StudioPageHeader extends StatelessWidget implements PreferredSizeWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final design = AppDesign.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(22, 18, 16, 14),
       child: Row(
@@ -52,14 +55,24 @@ class StudioPageHeader extends StatelessWidget implements PreferredSizeWidget {
                     title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 30,
+                    style: TextStyle(
+                      fontSize: design.apple
+                          ? 34
+                          : design.google
+                          ? 32
+                          : InterfaceTheme.of(context).navigation == 'floating'
+                          ? 30
+                          : 26,
                       height: 1.15,
                       letterSpacing: -1,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: design.apple
+                          ? FontWeight.w700
+                          : design.google
+                          ? FontWeight.w400
+                          : FontWeight.w800,
                     ),
                   ),
-                  if (subtitle != null) ...[
+                  if (subtitle != null && design.original) ...[
                     const SizedBox(height: 7),
                     Text(
                       subtitle!,
@@ -95,12 +108,19 @@ class StudioPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final design = AppDesign.of(context);
     return Material(
-      color: cs.surfaceContainerLow.withValues(alpha: .88),
+      color: design.original
+          ? cs.surfaceContainerLow.withValues(alpha: .88)
+          : cs.surfaceContainerLow,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(24),
-        side: BorderSide(color: cs.outlineVariant.withValues(alpha: .28)),
+        borderRadius: BorderRadius.circular(
+          design.apple ? 10 : InterfaceTheme.of(context).radius,
+        ),
+        side: design.original
+            ? BorderSide(color: cs.outlineVariant.withValues(alpha: .28))
+            : BorderSide.none,
       ),
       child: Padding(padding: padding, child: child),
     );

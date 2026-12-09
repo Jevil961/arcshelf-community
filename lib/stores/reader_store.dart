@@ -4,13 +4,15 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart' show Color;
+import 'package:flutter/material.dart' show Color, Brightness;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/crawler/crawler_engine.dart';
 import '../core/storage/offline_store.dart';
 import '../models/models.dart';
 import '../services/reading_progress_cache.dart';
+import 'theme_extension_store.dart';
+import '../services/user_data_events.dart';
 
 typedef ChapterPayloadLoader = Future<ChapterPayload> Function(
   String source,
@@ -233,6 +235,9 @@ enum NovelTheme {
 
   /// 夜间
   dark,
+
+  /// 用户安装的主题配色；始终追加，保持旧设置下标不变。
+  extension,
 }
 
 /// 小说主题色板
@@ -274,7 +279,10 @@ class NovelThemePalette {
     secondary: Color(0xFF808080),
   );
 
-  static NovelThemePalette of(NovelTheme t) {
+  static NovelThemePalette of(
+    NovelTheme t, {
+    Brightness brightness = Brightness.light,
+  }) {
     switch (t) {
       case NovelTheme.white:
         return _white;
@@ -284,6 +292,18 @@ class NovelThemePalette {
         return _green;
       case NovelTheme.dark:
         return _dark;
+      case NovelTheme.extension:
+        final palette = ThemeExtensionStore.instance.active?.theme.readerFor(
+          brightness,
+        );
+        return palette == null
+            ? _sepia
+            : NovelThemePalette(
+                background: palette.background,
+                text: palette.text,
+                title: palette.title,
+                secondary: palette.secondary,
+              );
     }
   }
 }
@@ -372,11 +392,16 @@ class ReaderStore extends ChangeNotifier {
   List<ContinuousChapterSegment> _continuousSegments = const [];
   Timer? _progressDebounce;
   ReadingProgress? _pendingProgress;
-  Future<void> _localProgressChain = Future<void>.value();
+  static Future<void> _progressWrites = Future<void>.value();
+  ReadingProgress? _persistedProgress;
   Future<void> _continuousProgressChain = Future<void>.value();
 
   // 阅读设置
   ReaderSettings _settings = const ReaderSettings();
+  String? _settingsWorkKey;
+  bool _workSettings = false;
+  bool get workSettingsEnabled => _workSettings;
+  Future<void> _settingsWrites = Future<void>.value();
   ChapterSort _chapterSort = ChapterSort.asc;
 
   /// 待恢复的本机页码；UI 消费一次后清零
@@ -464,6 +489,13 @@ class ReaderStore extends ChangeNotifier {
     }
 
     // 0. 加载持久化阅读设置
+    await _settingsWrites;
+    if (initGeneration != _initGeneration) return;
+    _settingsWorkKey = ReadingProgressCache.storageKey(
+      source,
+      workId,
+    ).replaceFirst('reading_progress_v2_', 'reader_work_settings_v1_');
+    _prefsLoaded = false;
     await _loadSettings();
     if (initGeneration != _initGeneration) return;
     // 0.1 若用户设了默认漫画模式（条漫等），且本地尚未改过，应用习惯
@@ -754,15 +786,27 @@ class ReaderStore extends ChangeNotifier {
           '',
     };
     Future<void> persist() async {
+      if (identical(progress, _persistedProgress)) return;
+      final current = await ReadingProgressCache.read(
+        progress.source,
+        progress.workId,
+      );
+      if (current?.updatedAt != null &&
+          progress.updatedAt != null &&
+          current!.updatedAt!.isAfter(progress.updatedAt!)) {
+        return;
+      }
       await ReadingProgressCache.write(progress);
       await LocalBookshelf.save(metadata, recent: true, touch: false);
+      _persistedProgress = progress;
     }
 
-    _localProgressChain = _localProgressChain.then<void>(
+    // Native and extension readers share one ordered persistence queue.
+    _progressWrites = _progressWrites.then<void>(
       (_) => persist(),
       onError: (Object _, StackTrace __) => persist(),
     );
-    return _localProgressChain;
+    return _progressWrites;
   }
 
   Future<void> flushProgress() async {
@@ -1174,10 +1218,11 @@ class ReaderStore extends ChangeNotifier {
   }
 
   /// 更新章节内阅读进度 (0.0 - 1.0)
-  void updateChapterProgress(double progress) {
+  void updateChapterProgress(double progress, {bool notify = false}) {
     final clamped = progress.clamp(0.0, 1.0);
     if ((clamped - _chapterProgress).abs() < 0.02) return;
     _chapterProgress = clamped;
+    if (notify && _toolbarVisible) notifyListeners();
     // 不 notify：进度条在工具栏显示时由 setPage / toggleToolbar 顺带刷新即可
   }
 
@@ -1207,7 +1252,13 @@ class ReaderStore extends ChangeNotifier {
     if (_prefsLoaded) return;
     try {
       _prefs = await SharedPreferences.getInstance();
-      final raw = _prefs?.getString(_kPrefsKey);
+      await _prefs!.reload();
+      _workSettings =
+          _settingsWorkKey != null && _prefs!.containsKey(_settingsWorkKey!);
+      _settings = const ReaderSettings();
+      final raw = _prefs?.getString(
+        _workSettings ? _settingsWorkKey! : _kPrefsKey,
+      );
       if (raw != null && raw.isNotEmpty) {
         final map = Map<String, dynamic>.from(
           (await _decodeMap(raw)) ?? const {},
@@ -1283,19 +1334,34 @@ class ReaderStore extends ChangeNotifier {
     }
   }
 
-  Future<void> _saveSettings() async {
-    if (_prefs == null) {
-      _prefs = await SharedPreferences.getInstance();
-      _prefsLoaded = true;
+  Future<void> _saveSettings() {
+    final key = _workSettings ? _settingsWorkKey! : _kPrefsKey;
+    final value = jsonEncode(_settings.toMap());
+    final operation = _settingsWrites.then((_) async {
+      _prefs ??= await SharedPreferences.getInstance();
+      if (!await _prefs!.setString(key, value)) throw StateError('阅读设置保存失败');
+      UserDataEvents.changed();
+    });
+    _settingsWrites = operation.catchError((Object _) {});
+    return _settingsWrites;
+  }
+
+  Future<void> setWorkSettingsEnabled(bool enabled) async {
+    final key = _settingsWorkKey;
+    if (key == null) return;
+    await _settingsWrites;
+    _prefs ??= await SharedPreferences.getInstance();
+    if (enabled) {
+      if (!await _prefs!.setString(key, jsonEncode(_settings.toMap())))
+        throw StateError('单本设置保存失败');
+      _workSettings = true;
+    } else {
+      if (!await _prefs!.remove(key)) throw StateError('单本设置删除失败');
+      _prefsLoaded = false;
+      await _loadSettings();
     }
-    try {
-      await _prefs!.setString(
-        _kPrefsKey,
-        const JsonEncoder().convert(_settings.toMap()),
-      );
-    } catch (_) {
-      // 写入失败忽略
-    }
+    UserDataEvents.changed();
+    notifyListeners();
   }
 
   /// 读取本机进度，若与当前章节匹配则记录待恢复页码

@@ -1,10 +1,212 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
+
+import '../models/theme_extension.dart';
+import '../models/interface_theme.dart';
+import '../models/app_design.dart';
+import '../stores/interface_style_store.dart';
 
 /// ArcShelf 原生美学主题
 ///
 /// 设计语言：Material 3 + 中性纸色与清透蓝色，强调圆角卡片、柔和阴影、
 /// 克制的对比与留白。大封面、轻量卡片与悬浮玻璃导航共享同一套色板。
 class ArcShelfTheme {
+  static ThemeData styled(
+    InterfaceStyle style,
+    Brightness brightness, [
+    AppearanceTheme? extension,
+  ]) {
+    style = switch (extension?.template) {
+      'iphone' => InterfaceStyle.minimal,
+      'google' => InterfaceStyle.soft,
+      _ => style,
+    };
+    final layout = extension?.interface ?? style.layout;
+    final design = AppDesign(style.design);
+    final base = extension != null
+        ? fromExtension(extension, brightness)
+        : brightness == Brightness.dark
+        ? dark
+        : light;
+    if (style == InterfaceStyle.immersive) {
+      return base.copyWith(extensions: [layout, design]);
+    }
+    final darkMode = brightness == Brightness.dark;
+    final scheme = extension != null
+        ? base.colorScheme
+        : ColorScheme.fromSeed(
+            seedColor: style == InterfaceStyle.soft
+                ? const Color(0xFF5157B8)
+                : const Color(0xFF007AFF),
+            brightness: brightness,
+            surface: style == InterfaceStyle.soft
+                ? (darkMode ? const Color(0xFF111119) : const Color(0xFFF8F7FF))
+                : (darkMode ? Colors.black : const Color(0xFFF7F7F9)),
+            primary: style == InterfaceStyle.minimal
+                ? (darkMode ? const Color(0xFF0A84FF) : const Color(0xFF007AFF))
+                : null,
+            surfaceContainerLow: style == InterfaceStyle.minimal
+                ? (darkMode ? const Color(0xFF1C1C1E) : Colors.white)
+                : null,
+          );
+    final apple = style == InterfaceStyle.minimal;
+    final result = _base(scheme, brightness, interface: layout);
+    final radius = layout.controlRadius ?? (apple ? 10.0 : 24.0);
+    return result.copyWith(
+      extensions: [layout, design],
+      platform: apple ? TargetPlatform.iOS : TargetPlatform.android,
+      scaffoldBackgroundColor: scheme.surface,
+      splashFactory: apple ? NoSplash.splashFactory : InkSparkle.splashFactory,
+      visualDensity: VisualDensity.standard,
+      textTheme: result.textTheme.copyWith(
+        headlineLarge: TextStyle(
+          color: scheme.onSurface,
+          fontSize: apple ? 34 : 36,
+          fontWeight: apple ? FontWeight.w700 : FontWeight.w800,
+          letterSpacing: apple ? -.7 : 0,
+        ),
+        headlineMedium: TextStyle(
+          color: scheme.onSurface,
+          fontSize: 28,
+          fontWeight: apple ? FontWeight.w700 : FontWeight.w800,
+          letterSpacing: 0,
+        ),
+        titleLarge: TextStyle(
+          color: scheme.onSurface,
+          fontSize: apple ? 20 : 22,
+          fontWeight: apple ? FontWeight.w600 : FontWeight.w700,
+        ),
+      ),
+      cupertinoOverrideTheme: CupertinoThemeData(
+        brightness: brightness,
+        primaryColor: scheme.primary,
+        scaffoldBackgroundColor: scheme.surface,
+        barBackgroundColor: scheme.surface.withValues(alpha: .94),
+      ),
+      pageTransitionsTheme: apple
+          ? const PageTransitionsTheme(
+              builders: {
+                TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+                TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+              },
+            )
+          : result.pageTransitionsTheme,
+      appBarTheme: result.appBarTheme.copyWith(
+        centerTitle: apple,
+        backgroundColor: scheme.surface,
+        foregroundColor: scheme.onSurface,
+        titleTextStyle: TextStyle(
+          fontSize: apple ? 17 : 22,
+          fontWeight: apple ? FontWeight.w600 : FontWeight.w700,
+          color: scheme.onSurface,
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(44, 48),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(
+              layout.controlRadius ?? (apple ? 28 : 24),
+            ),
+          ),
+          textStyle: TextStyle(
+            fontSize: apple ? 17 : 16,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+      iconButtonTheme: IconButtonThemeData(
+        style: IconButton.styleFrom(
+          foregroundColor: apple ? scheme.primary : scheme.onSurface,
+          backgroundColor: apple ? Colors.transparent : null,
+          minimumSize: const Size(44, 44),
+        ),
+      ),
+      inputDecorationTheme: result.inputDecorationTheme.copyWith(
+        fillColor: apple
+            ? scheme.onSurface.withValues(alpha: .06)
+            : scheme.surfaceContainerHigh,
+        border: OutlineInputBorder(
+          borderSide: BorderSide.none,
+          borderRadius: BorderRadius.circular(
+            layout.controlRadius ?? (apple ? 28 : 24),
+          ),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderSide: BorderSide.none,
+          borderRadius: BorderRadius.circular(
+            layout.controlRadius ?? (apple ? 28 : 24),
+          ),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderSide: BorderSide(color: scheme.primary),
+          borderRadius: BorderRadius.circular(
+            layout.controlRadius ?? (apple ? 28 : 24),
+          ),
+        ),
+      ),
+      listTileTheme: result.listTileTheme.copyWith(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(apple ? 0 : 16),
+        ),
+        titleTextStyle: TextStyle(
+          fontSize: apple ? 17 : 16,
+          color: scheme.onSurface,
+        ),
+        subtitleTextStyle: TextStyle(
+          fontSize: apple ? 13 : 14,
+          color: scheme.onSurfaceVariant,
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: scheme.surfaceContainerLow,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(apple ? 14 : 28),
+        ),
+      ),
+      bottomSheetTheme: result.bottomSheetTheme.copyWith(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(radius)),
+        ),
+      ),
+      navigationBarTheme: NavigationBarThemeData(
+        height: 76,
+        indicatorColor: scheme.primaryContainer,
+        backgroundColor: scheme.surfaceContainerLow,
+        labelTextStyle: WidgetStatePropertyAll(
+          TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            color: scheme.onSurface,
+          ),
+        ),
+      ),
+    );
+  }
+
+  static ThemeData fromExtension(
+    AppearanceTheme extension,
+    Brightness brightness,
+  ) {
+    final colors = brightness == Brightness.dark
+        ? extension.dark
+        : extension.light;
+    final scheme = ColorScheme.fromSeed(
+      seedColor: colors.seed,
+      brightness: brightness,
+      surface: colors.background,
+      onSurface: colors.text,
+      surfaceContainerLowest: colors.background,
+      surfaceContainerLow: colors.surface,
+      surfaceContainer: colors.surface,
+      surfaceContainerHigh: Color.lerp(colors.surface, colors.text, .05),
+      surfaceContainerHighest: Color.lerp(colors.surface, colors.text, .09),
+      onSurfaceVariant: colors.text,
+      outlineVariant: Color.lerp(colors.surface, colors.text, .2),
+    );
+    return _base(scheme, brightness, interface: extension.interface);
+  }
+
   static const Color _seed = Color(0xFF85ACE5);
   static const Color _inkLight = Color(0xFF242B36);
   static const Color _paperLight = Color(0xFFF7F6F2);
@@ -45,13 +247,18 @@ class ArcShelfTheme {
     return _base(scheme, Brightness.dark);
   }
 
-  static ThemeData _base(ColorScheme scheme, Brightness brightness) {
+  static ThemeData _base(
+    ColorScheme scheme,
+    Brightness brightness, {
+    InterfaceTheme? interface,
+  }) {
     final isLight = brightness == Brightness.light;
     final cardColor = scheme.surfaceContainerLow;
-    final barColor = isLight ? _paperLight : _paperDark;
+    final barColor = scheme.surface;
 
     return ThemeData(
       useMaterial3: true,
+      extensions: [if (interface != null) interface],
       colorScheme: scheme,
       scaffoldBackgroundColor: barColor,
       canvasColor: barColor,
@@ -117,7 +324,9 @@ class ArcShelfTheme {
         color: cardColor,
         elevation: 0,
         margin: EdgeInsets.zero,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(interface?.radius ?? 24),
+        ),
         surfaceTintColor: Colors.transparent,
       ),
 
@@ -128,7 +337,7 @@ class ArcShelfTheme {
           elevation: 0,
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(22),
+            borderRadius: BorderRadius.circular(interface?.radius ?? 22),
           ),
           textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
         ),
@@ -138,7 +347,7 @@ class ArcShelfTheme {
           minimumSize: const Size(48, 48),
           padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(interface?.radius ?? 18),
           ),
           textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
         ),
@@ -174,7 +383,7 @@ class ArcShelfTheme {
           side: BorderSide(color: scheme.outline, width: 1.2),
           padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 13),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(22),
+            borderRadius: BorderRadius.circular(interface?.radius ?? 22),
           ),
         ),
       ),
@@ -197,15 +406,15 @@ class ArcShelfTheme {
           vertical: 14,
         ),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(interface?.radius ?? 22),
           borderSide: BorderSide.none,
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(interface?.radius ?? 22),
           borderSide: BorderSide.none,
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(interface?.radius ?? 22),
           borderSide: BorderSide(color: scheme.primary, width: 1.6),
         ),
       ),

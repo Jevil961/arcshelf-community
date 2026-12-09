@@ -1,7 +1,16 @@
+import '../models/app_design.dart';
+
+import 'package:flutter/cupertino.dart';
+
+import '../widgets/design_ui.dart';
+
 import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+
+import '../models/feature_plugin.dart';
+
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -17,6 +26,8 @@ import '../core/system_ui_controller.dart';
 import '../models/models.dart';
 import '../services/content_cache_manager.dart';
 import '../stores/reader_store.dart';
+import '../stores/theme_extension_store.dart';
+import '../core/storage/storage_backend.dart';
 import '../widgets/common.dart';
 import '../widgets/studio_ui.dart';
 
@@ -118,6 +129,11 @@ class _ReaderScreenState extends State<ReaderScreen>
   /// 已处理过 ready 回调的章节 key（source+workId+chapterId+payload标识），
   /// 避免每次 rebuild 都重置滚动/页码导致无法下滑
   String? _lastReadyKey;
+  final _novelViewportKey = GlobalKey();
+  final Map<int, GlobalKey> _novelItemKeys = {};
+  int? _novelSeekPage;
+  int _novelSeekGeneration = 0;
+  bool _novelCaptureScheduled = false;
 
   /// 阅读时长累计
   Timer? _readTimer;
@@ -131,6 +147,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     _store = context.read<ReaderStore>();
     unawaited(_startReader());
     _store.addListener(_onReaderStateChanged);
+    ThemeExtensionStore.instance.addListener(_onAppearanceChanged);
     _scrollCtrl.addListener(_onScroll);
     if (Platform.isAndroid) {
       _volumeChannel.setMethodCallHandler(_onNativeVolumeMethod);
@@ -145,6 +162,12 @@ class _ReaderScreenState extends State<ReaderScreen>
       _syncSystemUi(_store.toolbarVisible, force: true);
       _syncReaderOrientation(force: true);
     });
+  }
+
+  void _onAppearanceChanged() {
+    if (!mounted) return;
+    setState(() {});
+    _syncSystemUi(_store.toolbarVisible, force: true);
   }
 
   Future<void> _startReader() async {
@@ -174,6 +197,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     unawaited(_store.flushProgress());
     WidgetsBinding.instance.removeObserver(this);
     _store.removeListener(_onReaderStateChanged);
+    ThemeExtensionStore.instance.removeListener(_onAppearanceChanged);
     if (Platform.isAndroid) {
       _volumeChannel.setMethodCallHandler(null);
       _setNativeVolumeCapture(false);
@@ -359,6 +383,10 @@ class _ReaderScreenState extends State<ReaderScreen>
       _maybeLoadNextContinuousChapter();
       return;
     }
+    if (_store.novelMode && _store.settings.mode != ReaderMode.singlePage) {
+      _scheduleNovelCapture();
+      return;
+    }
     final pos = _scrollCtrl.position;
     if (pos.maxScrollExtent <= 0) return;
     final progress = pos.pixels / pos.maxScrollExtent;
@@ -376,6 +404,16 @@ class _ReaderScreenState extends State<ReaderScreen>
 
   bool _onScrollNotification(ScrollNotification notification) {
     if (notification.metrics.axis != Axis.vertical) return false;
+    if (_novelSeekPage != null) {
+      if (notification is UserScrollNotification &&
+          notification.direction != ScrollDirection.idle) {
+        _novelSeekGeneration++;
+        _novelSeekPage = null;
+        _store.clearResumePage();
+      } else {
+        return false;
+      }
+    }
     if (notification is UserScrollNotification &&
         notification.direction != ScrollDirection.idle) {
       _lastUserScrollDirection = notification.direction;
@@ -568,7 +606,10 @@ class _ReaderScreenState extends State<ReaderScreen>
     // 内容和工具栏独立更新；异步加载的目录/正文也必须刷新工具栏。
     final novelPaper = context.select<ReaderStore, Color?>(
       (s) => s.novelMode
-          ? NovelThemePalette.of(s.settings.novelTheme).background
+          ? NovelThemePalette.of(
+              s.settings.novelTheme,
+              brightness: Theme.of(context).brightness,
+            ).background
           : null,
     );
     return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -591,7 +632,8 @@ class _ReaderScreenState extends State<ReaderScreen>
                   '${s.settings.reverseTapArea}|${s.settings.chapterAdvanceMode.index}|'
                   '${s.chapterTransitioning}|${s.continuousSegments.length}|'
                   '${s.continuousLoadingNext}|${s.continuousLoadingPrevious}|'
-                  '${s.continuousLoadError}',
+                  '${s.continuousLoadError}|'
+                  '${ThemeExtensionStore.instance.active?.hash}|${Theme.of(context).brightness}',
               builder: (context, _, __) {
                 final s = context.read<ReaderStore>();
                 if (_readerStarting) return _ReaderSkeleton.novel('');
@@ -649,6 +691,8 @@ class _ReaderScreenState extends State<ReaderScreen>
                   s.novelMode,
                   s.loading,
                   s.chapterTransitioning,
+                  ThemeExtensionStore.instance.active?.hash,
+                  Theme.of(context).brightness,
                 ),
               ),
               builder: (context, tuple, __) {
@@ -684,6 +728,9 @@ class _ReaderScreenState extends State<ReaderScreen>
 
   /// 章节就绪后：恢复阅读进度 或 重置到章节开头，并预取前几页图片
   void _onChapterReady(ReaderStore s) {
+    _novelSeekGeneration++;
+    _novelSeekPage = null;
+    _novelItemKeys.clear();
     final readyChapterId = s.payload?.chapterId;
     final enterAtEnd = _pendingEndAnchorChapter == readyChapterId;
     if (enterAtEnd) {
@@ -864,6 +911,10 @@ class _ReaderScreenState extends State<ReaderScreen>
       _scheduleResumeRetry();
       return;
     }
+    if (s.novelMode && !s.continuousFlowEnabled) {
+      _seekNovelParagraph(page);
+      return;
+    }
     s.clearResumePage();
     final max = _scrollCtrl.position.maxScrollExtent;
     if (max > 0) {
@@ -872,6 +923,111 @@ class _ReaderScreenState extends State<ReaderScreen>
       final ratio = (page / denominator).clamp(0.0, 1.0);
       _scrollCtrl.jumpTo(max * ratio);
     }
+  }
+
+  void _scheduleNovelCapture() {
+    if (_novelCaptureScheduled ||
+        _novelSeekPage != null ||
+        _store.hasResumePage)
+      return;
+    _novelCaptureScheduled = true;
+    final chapter = _store.payload?.chapterId;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _novelCaptureScheduled = false;
+      if (!mounted ||
+          chapter != _store.payload?.chapterId ||
+          _novelSeekPage != null)
+        return;
+      final viewport = _globalRect(_novelViewportKey);
+      if (viewport == null) return;
+      int? first;
+      for (final entry in _novelItemKeys.entries) {
+        final rect = _globalRect(entry.value);
+        if (rect != null &&
+            rect.bottom > viewport.top + 1 &&
+            rect.top < viewport.bottom) {
+          if (first == null || entry.key < first) first = entry.key;
+        }
+      }
+      if (first != null) {
+        final count = _store.payload?.paragraphs.length ?? 0;
+        _store.updateChapterProgress(first / (count - 1).clamp(1, 1 << 30));
+        _store.setPage(first);
+      }
+      _novelItemKeys.removeWhere((_, key) => key.currentContext == null);
+    });
+  }
+
+  /// Lazy lists estimate their total height. Use that only to reach the target's
+  /// neighborhood, then align its real render box before committing progress.
+  void _seekNovelParagraph(int page) {
+    final count = _store.payload?.paragraphs.length ?? 0;
+    if (count == 0) return;
+    final target = page.clamp(0, count - 1);
+    _novelSeekPage = target;
+    _autoNextTimer?.cancel();
+    _seekNovelStep(target, ++_novelSeekGeneration, 0);
+  }
+
+  void _seekNovelStep(int target, int generation, int attempt) {
+    if (!mounted ||
+        generation != _novelSeekGeneration ||
+        !_scrollCtrl.hasClients)
+      return;
+    final key = _novelItemKeys[target];
+    final targetContext = key?.currentContext;
+    final rect = _globalRect(key);
+    final viewport = _globalRect(_novelViewportKey);
+    if (targetContext != null && rect != null) {
+      Scrollable.ensureVisible(
+        targetContext,
+        alignment: 0,
+        duration: Duration.zero,
+      );
+      _novelSeekPage = null;
+      _store.clearResumePage();
+      _store.setPage(target);
+      final count = _store.payload?.paragraphs.length ?? 1;
+      _store.updateChapterProgress(
+        target / (count - 1).clamp(1, 1 << 30),
+        notify: true,
+      );
+      return;
+    }
+    if (attempt >= 24) {
+      // Keep the durable saved index if layout is not ready. A real user scroll
+      // cancels this pending anchor and becomes authoritative instead.
+      return;
+    }
+    final boxes = <(int, Rect)>[
+      for (final entry in _novelItemKeys.entries)
+        if (_globalRect(entry.value) case final Rect box) (entry.key, box),
+    ];
+    final position = _scrollCtrl.position;
+    double offset;
+    if (boxes.isNotEmpty && viewport != null) {
+      boxes.sort(
+        (a, b) => (a.$1 - target).abs().compareTo((b.$1 - target).abs()),
+      );
+      final nearest = boxes.first;
+      final average =
+          boxes.fold<double>(0, (sum, box) => sum + box.$2.height) /
+          boxes.length;
+      offset =
+          position.pixels +
+          nearest.$2.top -
+          viewport.top +
+          (target - nearest.$1) * average;
+    } else {
+      final count = _store.payload?.paragraphs.length ?? 1;
+      offset =
+          position.maxScrollExtent * target / (count - 1).clamp(1, 1 << 30);
+    }
+    _scrollCtrl.jumpTo(offset.clamp(0.0, position.maxScrollExtent));
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _seekNovelStep(target, generation, attempt + 1),
+    );
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   void _scheduleResumeRetry() {
@@ -1268,7 +1424,10 @@ class _ReaderScreenState extends State<ReaderScreen>
 
     final settings = s.settings;
     final isNovel = segments.first.payload.contentType == ContentType.novel;
-    final palette = NovelThemePalette.of(settings.novelTheme);
+    final palette = NovelThemePalette.of(
+      settings.novelTheme,
+      brightness: Theme.of(context).brightness,
+    );
     final totalItems = segments.fold<int>(
       1,
       (sum, segment) => sum + 1 + _payloadUnitCount(segment.payload),
@@ -1690,7 +1849,10 @@ class _ReaderScreenState extends State<ReaderScreen>
   Widget _buildNovelScroll(ReaderStore s, ChapterPayload payload) {
     final paragraphs = payload.paragraphs;
     final settings = s.settings;
-    final palette = NovelThemePalette.of(settings.novelTheme);
+    final palette = NovelThemePalette.of(
+      settings.novelTheme,
+      brightness: Theme.of(context).brightness,
+    );
     final pad = settings.sidePadding;
     final title = sanitizeNovelText(s.currentChapter?.title ?? '');
     final contentCount = paragraphs.length + (title.isEmpty ? 0 : 1);
@@ -1702,6 +1864,7 @@ class _ReaderScreenState extends State<ReaderScreen>
         child: NotificationListener<ScrollNotification>(
           onNotification: _onScrollNotification,
           child: ListView.builder(
+            key: _novelViewportKey,
             controller: _scrollCtrl,
             physics: const AlwaysScrollableScrollPhysics(),
             padding: EdgeInsets.fromLTRB(20 + pad, 24, 20 + pad, 24),
@@ -1735,6 +1898,7 @@ class _ReaderScreenState extends State<ReaderScreen>
                   ? '\u3000\u3000$raw'
                   : raw;
               return Padding(
+                key: _novelItemKeys.putIfAbsent(idx, GlobalKey.new),
                 padding: const EdgeInsets.only(bottom: 14),
                 child: Text(
                   para,
@@ -1757,7 +1921,10 @@ class _ReaderScreenState extends State<ReaderScreen>
   /// 小说单页：整章分页后左右翻页（可反转点按区域）
   Widget _buildNovelSinglePage(ReaderStore s, ChapterPayload payload) {
     final settings = s.settings;
-    final palette = NovelThemePalette.of(settings.novelTheme);
+    final palette = NovelThemePalette.of(
+      settings.novelTheme,
+      brightness: Theme.of(context).brightness,
+    );
     final pad = settings.sidePadding;
     final title = sanitizeNovelText(s.currentChapter?.title ?? '');
     final body = NovelPaginator.buildBody(
@@ -1987,11 +2154,17 @@ class _ReaderScreenState extends State<ReaderScreen>
 
   // ─── 顶栏 ─────────────────────────────────────────────
   Color _readerChromeSurface(ReaderStore s) => s.novelMode
-      ? NovelThemePalette.of(s.settings.novelTheme).background
+      ? NovelThemePalette.of(
+          s.settings.novelTheme,
+          brightness: Theme.of(context).brightness,
+        ).background
       : Theme.of(context).colorScheme.surface;
 
   Color _readerChromeForeground(ReaderStore s) => s.novelMode
-      ? NovelThemePalette.of(s.settings.novelTheme).title
+      ? NovelThemePalette.of(
+          s.settings.novelTheme,
+          brightness: Theme.of(context).brightness,
+        ).title
       : Theme.of(context).colorScheme.onSurface;
 
   Widget _buildTopBar(ReaderStore s) {
@@ -2005,8 +2178,8 @@ class _ReaderScreenState extends State<ReaderScreen>
         // through a second title or progress control on light novel paper.
         decoration: BoxDecoration(
           color: _readerChromeSurface(s),
-          borderRadius: const BorderRadius.vertical(
-            bottom: Radius.circular(24),
+          borderRadius: BorderRadius.vertical(
+            bottom: Radius.circular(AppDesign.of(context).original ? 24 : 0),
           ),
           boxShadow: [
             BoxShadow(
@@ -2066,7 +2239,31 @@ class _ReaderScreenState extends State<ReaderScreen>
                     ],
                   ),
                 ),
-                const SizedBox(width: 8),
+                IconButton(
+                  tooltip: '功能扩展',
+                  icon: Icon(
+                    Icons.extension_outlined,
+                    size: 21,
+                    color: foreground,
+                  ),
+                  onPressed: () async {
+                    await s.flushProgress();
+                    if (!mounted) return;
+                    await context.push(
+                      '/features',
+                      extra: FeatureInvocation(
+                        context: {
+                          'source': s.work?.source ?? '',
+                          'work_id': s.work?.workId ?? '',
+                          'title': s.work?.title ?? '',
+                          'chapter_id': s.payload?.chapterId ?? '',
+                          'chapter_title': s.currentChapter?.title ?? '',
+                        },
+                        text: s.payload?.paragraphs.join('\n\n') ?? '',
+                      ),
+                    );
+                  },
+                ),
                 IconButton(
                   icon: Icon(Icons.tune_rounded, size: 21, color: foreground),
                   tooltip: '阅读设置',
@@ -2108,7 +2305,15 @@ class _ReaderScreenState extends State<ReaderScreen>
       child: Container(
         decoration: BoxDecoration(
           color: _readerChromeSurface(s),
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(
+              AppDesign.of(context).original
+                  ? 26
+                  : AppDesign.of(context).apple
+                  ? 0
+                  : 28,
+            ),
+          ),
           border: Border(
             top: BorderSide(color: foreground.withValues(alpha: .08)),
           ),
@@ -2164,22 +2369,33 @@ class _ReaderScreenState extends State<ReaderScreen>
                       ),
                       trackShape: const RoundedRectSliderTrackShape(),
                     ),
-                    child: Slider(
-                      value: usePercent
-                          ? s.chapterProgress.clamp(0.0, 1.0)
-                          : (maxPage <= 0
-                                ? 0.0
-                                : (pageValue / maxPage).clamp(0.0, 1.0)),
-                      min: 0,
-                      max: 1,
-                      divisions: usePercent
-                          ? 100
-                          : (maxPage <= 0 ? 1 : maxPage),
-                      label: progressLabel,
-                      onChanged: s.payload == null
-                          ? null
-                          : (v) => _onProgressDrag(s, v),
-                    ),
+                    child: AppDesign.of(context).apple
+                        ? CupertinoSlider(
+                            value: usePercent
+                                ? s.chapterProgress.clamp(0.0, 1.0)
+                                : (maxPage <= 0
+                                      ? 0
+                                      : (pageValue / maxPage).clamp(0.0, 1.0)),
+                            onChanged: s.payload == null
+                                ? null
+                                : (v) => _onProgressDrag(s, v),
+                          )
+                        : Slider(
+                            value: usePercent
+                                ? s.chapterProgress.clamp(0.0, 1.0)
+                                : (maxPage <= 0
+                                      ? 0.0
+                                      : (pageValue / maxPage).clamp(0.0, 1.0)),
+                            min: 0,
+                            max: 1,
+                            divisions: usePercent
+                                ? 100
+                                : (maxPage <= 0 ? 1 : maxPage),
+                            label: progressLabel,
+                            onChanged: s.payload == null
+                                ? null
+                                : (v) => _onProgressDrag(s, v),
+                          ),
                   ),
                 ),
                 Row(
@@ -2305,14 +2521,9 @@ class _ReaderScreenState extends State<ReaderScreen>
       return;
     }
     if (s.novelMode) {
-      s.updateChapterProgress(v);
       final total = _payloadUnitCount(s.payload!);
       if (total > 0) {
-        s.setPage((v * (total - 1)).round().clamp(0, total - 1));
-      }
-      if (_scrollCtrl.hasClients) {
-        final max = _scrollCtrl.position.maxScrollExtent;
-        _scrollCtrl.jumpTo(max * v);
+        _seekNovelParagraph((v * (total - 1)).round().clamp(0, total - 1));
       }
     } else {
       final total = s.payload!.assets.length;
@@ -2631,6 +2842,20 @@ class _ReaderScreenState extends State<ReaderScreen>
                       ),
                     ),
                     const SizedBox(height: 22),
+                    DesignSwitchTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('仅为这本书保存设置'),
+                      subtitle: Text(
+                        store.workSettingsEnabled
+                            ? '关闭后恢复全局阅读默认值'
+                            : '当前调整会用于全局默认值',
+                      ),
+                      value: store.workSettingsEnabled,
+                      onChanged: (value) async {
+                        await store.setWorkSettingsEnabled(value);
+                        if (sheetCtx.mounted) setSt(() {});
+                      },
+                    ),
                     if (store.novelMode) ...[
                       _ReaderTypographyPreview(settings: settings),
                       const SizedBox(height: 24),
@@ -2900,7 +3125,13 @@ class _ReaderScreenState extends State<ReaderScreen>
       NovelTheme.sepia: '护眼黄',
       NovelTheme.green: '护眼绿',
       NovelTheme.dark: '夜间',
+      NovelTheme.extension: '扩展主题',
     };
+    final displayTheme =
+        settings.novelTheme == NovelTheme.extension &&
+            ThemeExtensionStore.instance.active?.theme.hasReader != true
+        ? NovelTheme.sepia
+        : settings.novelTheme;
     final cs = Theme.of(context).colorScheme;
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -2916,7 +3147,11 @@ class _ReaderScreenState extends State<ReaderScreen>
           spacing: 8,
           runSpacing: 10,
           children: [
-            for (final t in NovelTheme.values)
+            for (final t in NovelTheme.values.where(
+              (t) =>
+                  t != NovelTheme.extension ||
+                  ThemeExtensionStore.instance.active?.theme.hasReader == true,
+            ))
               SizedBox(
                 width: width,
                 child: InkWell(
@@ -2933,13 +3168,16 @@ class _ReaderScreenState extends State<ReaderScreen>
                       vertical: 14,
                     ),
                     decoration: BoxDecoration(
-                      color: NovelThemePalette.of(t).background,
+                      color: NovelThemePalette.of(
+                        t,
+                        brightness: Theme.of(context).brightness,
+                      ).background,
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(
-                        color: settings.novelTheme == t
+                        color: displayTheme == t
                             ? cs.primary
                             : cs.outlineVariant.withValues(alpha: .6),
-                        width: settings.novelTheme == t ? 2 : 1,
+                        width: displayTheme == t ? 2 : 1,
                       ),
                     ),
                     child: Column(
@@ -2954,7 +3192,10 @@ class _ReaderScreenState extends State<ReaderScreen>
                             style: TextStyle(
                               fontSize: 21,
                               fontWeight: FontWeight.w500,
-                              color: NovelThemePalette.of(t).title,
+                              color: NovelThemePalette.of(
+                                t,
+                                brightness: Theme.of(context).brightness,
+                              ).title,
                             ),
                           ),
                         ),
@@ -2962,11 +3203,14 @@ class _ReaderScreenState extends State<ReaderScreen>
                         Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            if (settings.novelTheme == t) ...[
+                            if (displayTheme == t) ...[
                               Icon(
                                 Icons.check_circle_rounded,
                                 size: 10,
-                                color: NovelThemePalette.of(t).title,
+                                color: NovelThemePalette.of(
+                                  t,
+                                  brightness: Theme.of(context).brightness,
+                                ).title,
                               ),
                               const SizedBox(width: 3),
                             ],
@@ -2977,7 +3221,10 @@ class _ReaderScreenState extends State<ReaderScreen>
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontSize: 10,
-                                  color: NovelThemePalette.of(t).text,
+                                  color: NovelThemePalette.of(
+                                    t,
+                                    brightness: Theme.of(context).brightness,
+                                  ).text,
                                 ),
                               ),
                             ),
@@ -3110,7 +3357,7 @@ class _SwitchTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SwitchListTile(
+    return DesignSwitchTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       tileColor: Theme.of(context).colorScheme.surfaceContainerLow,
@@ -3311,9 +3558,36 @@ class _ComicImageState extends State<_ComicImage>
 
   bool get _isLocal =>
       _currentUrl != null && _currentUrl!.startsWith('file://');
-  String get _localPath => _currentUrl!.substring(7);
+  String? _resolvedStoragePath;
+  String get _localPath => _resolvedStoragePath ?? _currentUrl!.substring(7);
 
   void _checkLocalExists() {
+    final raw = _currentUrl!.substring(7);
+    if (raw.startsWith('arcshelf-dav:') ||
+        raw.startsWith('arcshelf-backup:') ||
+        StorageRef.parse(raw) != null) {
+      _resolvedStoragePath = null;
+      _localExists = false;
+      StorageLocations.instance
+          .file(raw)
+          .then((file) {
+            if (!mounted || _currentUrl != 'file://$raw') return;
+            setState(() {
+              _resolvedStoragePath = file.path;
+              _localExists = true;
+            });
+            _resolveLocalSize(file);
+          })
+          .catchError((Object _) {
+            if (mounted && _currentUrl == 'file://$raw')
+              setState(() {
+                _failed = true;
+                _localExists = false;
+              });
+          });
+      return;
+    }
+    _resolvedStoragePath = null;
     final path = _localPath;
     final cached = _existsCache[path];
     if (cached != null) {
@@ -3786,7 +4060,10 @@ class _ReaderTypographyPreview extends StatelessWidget {
   final ReaderSettings settings;
   @override
   Widget build(BuildContext context) {
-    final palette = NovelThemePalette.of(settings.novelTheme);
+    final palette = NovelThemePalette.of(
+      settings.novelTheme,
+      brightness: Theme.of(context).brightness,
+    );
     return Container(
       padding: const EdgeInsets.all(22),
       decoration: BoxDecoration(

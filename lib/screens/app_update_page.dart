@@ -1,3 +1,5 @@
+import '../widgets/design_ui.dart';
+
 import 'dart:async';
 import 'dart:io';
 
@@ -340,7 +342,7 @@ class _AppUpdatePageState extends State<AppUpdatePage> {
           const SizedBox(height: 20),
           StudioPanel(
             padding: EdgeInsets.zero,
-            child: SwitchListTile(
+            child: DesignSwitchTile(
               title: const Text('新版本提醒'),
               subtitle: const Text('关闭后不再自动检查或提示，仍可在这里手动检查更新'),
               value: store.remindersEnabled,

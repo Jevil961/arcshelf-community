@@ -9,6 +9,7 @@ import '../crawler/base_provider.dart';
 import '../crawler/crawler_engine.dart';
 import '../image_integrity.dart';
 import '../storage/offline_store.dart';
+import '../storage/storage_backend.dart';
 
 /// 单章节下载结果
 enum ChapterDownloadStatus { success, failed, skipped }
@@ -226,11 +227,8 @@ class DownloadExecutor {
             workId: work.workId,
             chapter: ch,
             text: text,
+            cancelled: () => _cancelled,
           );
-          if (_cancelled) {
-            await offline.discardChapter(source.id, work.workId, ch.id);
-            throw const DownloadCancelledException();
-          }
         } else {
           // 漫画：直接下载图片到本地（不走任何后端代理）
           final assets = payload.assets;
@@ -264,11 +262,8 @@ class DownloadExecutor {
             workId: work.workId,
             chapter: ch,
             images: imagePaths,
+            cancelled: () => _cancelled,
           );
-          if (_cancelled) {
-            await offline.discardChapter(source.id, work.workId, ch.id);
-            throw const DownloadCancelledException();
-          }
         }
         completed++;
         results.add(
@@ -279,6 +274,8 @@ class DownloadExecutor {
           ),
         );
         newlyDownloaded = true;
+      } on StorageWriteCancelled {
+        break;
       } on DownloadCancelledException {
         break;
       } catch (e) {
@@ -328,15 +325,15 @@ class DownloadExecutor {
       chapterId,
     );
     final partialDir = Directory('${finalDir.path}.partial');
-    if (partialDir.existsSync()) partialDir.deleteSync(recursive: true);
-    partialDir.createSync(recursive: true);
+    if ((await partialDir.exists())) await partialDir.delete(recursive: true);
+    await partialDir.create(recursive: true);
 
     final paths = <String>[];
     final downloadableAssets = assets
         .where((asset) => asset.url.isNotEmpty)
         .toList();
     if (downloadableAssets.isEmpty) {
-      partialDir.deleteSync(recursive: true);
+      await partialDir.delete(recursive: true);
       throw Exception('章节没有可下载图片');
     }
     final imgTotal = downloadableAssets.length;
@@ -420,20 +417,20 @@ class DownloadExecutor {
         );
       }
       final backupDir = Directory('${finalDir.path}.previous');
-      if (backupDir.existsSync()) backupDir.deleteSync(recursive: true);
-      if (finalDir.existsSync()) await finalDir.rename(backupDir.path);
+      if ((await backupDir.exists())) await backupDir.delete(recursive: true);
+      if ((await finalDir.exists())) await finalDir.rename(backupDir.path);
       try {
         await partialDir.rename(finalDir.path);
       } catch (_) {
-        if (finalDir.existsSync()) finalDir.deleteSync(recursive: true);
-        if (backupDir.existsSync()) await backupDir.rename(finalDir.path);
+        if ((await finalDir.exists())) await finalDir.delete(recursive: true);
+        if ((await backupDir.exists())) await backupDir.rename(finalDir.path);
         rethrow;
       }
       return paths
           .map((path) => p.join(finalDir.path, p.basename(path)))
           .toList(growable: false);
     } catch (_) {
-      if (partialDir.existsSync()) partialDir.deleteSync(recursive: true);
+      if ((await partialDir.exists())) await partialDir.delete(recursive: true);
       rethrow;
     }
   }

@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:go_router/go_router.dart';
+
+import '../core/operation_error.dart';
 
 import '../core/crawler/crawler_engine.dart';
 import '../models/models.dart';
@@ -37,10 +40,11 @@ class _DownloadsPageState extends State<DownloadsPage> {
       length: 3,
       child: Scaffold(
         body: FixedHeaderPageBody(
+          templatePage: 'downloads',
           appBar: StudioPageHeader(
             key: const ValueKey('downloads-app-bar'),
             title: '下载',
-            subtitle: '让喜欢的故事，一路随行。',
+            subtitle: '任务与离线图书',
             actions: [
               IconButton.filledTonal(
                 tooltip: '刷新下载',
@@ -133,7 +137,7 @@ class _TaskList extends StatelessWidget {
           icon: history
               ? Icons.check_circle_outline_rounded
               : Icons.download_for_offline_outlined,
-          title: history ? '每一部下载，都有记录' : '给下一段旅程备点故事',
+          title: history ? '暂无下载记录' : '没有进行中的下载',
           subtitle: history
               ? '完成、取消和未完成的任务会留在这里。'
               : '在作品详情页选择章节，\n下载完成后就能前往「离线作品」阅读。',
@@ -341,6 +345,23 @@ class _TaskCard extends StatelessWidget {
                     onPressed: () => _confirmCancel(context),
                     child: const Text('取消下载'),
                   ),
+                  if (task.error.contains('Wi-Fi') || task.error.contains('电量'))
+                    TextButton(
+                      onPressed: () => context.push('/settings/downloads'),
+                      child: const Text('调整下载条件'),
+                    ),
+                  if (task.error.contains('空间'))
+                    TextButton(
+                      onPressed: () => context.push('/storage'),
+                      child: const Text('管理存储'),
+                    ),
+                  if (task.error.contains('目录') ||
+                      task.error.contains('位置') ||
+                      task.error.contains('授权'))
+                    TextButton(
+                      onPressed: () => context.push('/storage/location'),
+                      child: const Text('重新选择位置'),
+                    ),
                   if (task.status == 'running' || task.status == 'queued')
                     FilledButton.tonalIcon(
                       onPressed: () => store.pause(task.id),
@@ -349,7 +370,16 @@ class _TaskCard extends StatelessWidget {
                     )
                   else if (task.status == 'paused')
                     FilledButton.tonalIcon(
-                      onPressed: () => store.resume(task.id),
+                      onPressed: () async {
+                        try {
+                          await store.retry(task.id);
+                        } catch (e) {
+                          if (context.mounted)
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text(operationError(e))),
+                            );
+                        }
+                      },
                       icon: const Icon(Icons.play_arrow_rounded, size: 17),
                       label: const Text('继续'),
                     )
@@ -382,10 +412,29 @@ class _TaskCard extends StatelessWidget {
               ),
             Align(
               alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                onPressed: () => store.removeTask(task.id),
-                icon: const Icon(Icons.close_rounded, size: 16),
-                label: const Text('移除记录'),
+              child: Wrap(
+                children: [
+                  if (task.status != 'completed')
+                    TextButton.icon(
+                      onPressed: () async {
+                        try {
+                          await store.retry(task.id);
+                        } catch (e) {
+                          if (context.mounted)
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text(operationError(e))),
+                            );
+                        }
+                      },
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('重试未完成章节'),
+                    ),
+                  TextButton.icon(
+                    onPressed: () => store.removeTask(task.id),
+                    icon: const Icon(Icons.close_rounded, size: 16),
+                    label: const Text('移除记录'),
+                  ),
+                ],
               ),
             ),
           ],

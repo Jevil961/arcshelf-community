@@ -18,6 +18,23 @@ ArcShelf API 1 通过 Android Service/Binder 调用独立插件。插件作为 A
 
 Mihon / Komikku 插件使用不同的宿主 API，本版借鉴其独立安装和仓库管理方式，不声称直接兼容其 APK。
 
+## 分类书库
+
+API 1 来源可在 `sources` 项声明可选 `filter_options`，宿主保留这些选项，在书库中直接组合筛选、显示封面并分页加载。例如：
+
+```json
+"discover_views": ["all"],
+"filter_options": {
+  "genre": ["科幻", "冒险"],
+  "status": ["连载中", "已完结"],
+  "region": ["国漫", "日本"]
+}
+```
+
+宿主将所选文字通过 `discover` 的 `genre`、`status`、`region`、`sort` 参数传入；“全部”传空值，`page` 从 1 开始。作者须映射到源站真实参数，保留翻页时的筛选，不能静默丢弃。只声明源站实际支持的视图和筛选，不把同一列表冒充热门与更新榜。无分类的旧插件继续支持浏览与搜索。
+
+支持的筛选键为 `genre`、`status`、`region`、`sort`；每项最多 256 个不重复、非空且不超过 64 字的选项，总描述仍受 64 KiB 限制。无需改变 API 版本、包名或来源 ID。使用该声明的作者应把 `min_host_build` 设为 106 或更新版本。
+
 发布前请阅读 [版权与许可规范](../COPYRIGHT.md) 和 [贡献要求](../CONTRIBUTING.md)。主应用接口不会向插件作者授予站点或作品权利。
 
 
@@ -26,3 +43,9 @@ Mihon / Komikku 插件使用不同的宿主 API，本版借鉴其独立安装和
 ArcShelf 3.0.7+81 起可在插件市场直接浏览 GitHub 作者发布的 APK 与 JSON 插件，查看介绍、图标、截图和更新记录，再选择安装。作者在自己的仓库发布，无需向 ArcShelf 投稿或等待上架审核；[作者指南与模板](https://github.com/Jevil961/arcshelf-extensions/blob/main/docs/marketplace.md) 说明完整格式。
 
 首次安装仍没有书源，浏览不会订阅仓库或启用来源。APK 安装前验证作者签名仓库，再由 Android 确认；JSON 下载核对大小和 SHA-256，逐项预览兼容性与来源冲突。停用或卸载保留离线图书和阅读进度。发现依赖 GitHub 网络与搜索收录，可手动添加作者仓库或本地导入。
+
+## 界面主题与其他扩展
+
+APK Source API 1 继续负责内容来源。ArcShelf 3.2.0+85 另提供界面主题 API 1，支持原生布局、导航、列表／网格、配色与阅读纸张。它是用户主动安装的 JSON 数据包，不是可以执行 Flutter 的 APK，也不要求官方证书。
+
+主题使用市场 `arcshelf-plugin.v2.json` 的 `appearance` 类别。旧来源文件保留 v1 格式，新客户端优先 v2、缺失时回退 v1；两个文件的发布者仍由作者自行维护。五类扩展的实现状态、模板、组件和自主发布流程见 [界面与扩展开发](https://github.com/Jevil961/arcshelf-extensions/blob/main/docs/appearance.md)。

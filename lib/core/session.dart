@@ -106,6 +106,29 @@ class AppSession extends ChangeNotifier {
   }
 
   /// 设置客户端下载目录。传空字符串恢复应用内默认。
+  Future<void> reloadSyncedPreferences() async {
+    await _prefs.reload();
+    _themeMode =
+        ThemeMode.values[(_prefs.getInt('theme_mode') ?? 0).clamp(0, 2)];
+    _downloadWifiOnly = _prefs.getBool(_kDownloadWifiOnly) ?? false;
+    _downloadMinBattery = (_prefs.getInt(_kDownloadMinBattery) ?? 15).clamp(
+      0,
+      80,
+    );
+    _downloadMinFreeMb = (_prefs.getInt(_kDownloadMinFreeMb) ?? 512).clamp(
+      128,
+      8192,
+    );
+    _performanceTier = PerformanceTierX.fromId(_prefs.getString(_kPerfTier));
+    PerformanceConfig.setTier(_performanceTier);
+    _preferredComicSource = _prefs.getString(_kComicSource) ?? '';
+    _preferredNovelSource = _prefs.getString(_kNovelSource) ?? '';
+    _preferredReaderMode = _prefs.getString(_kReaderMode) ?? 'scroll';
+    _preferredNovelReaderMode = _prefs.getString(_kNovelReaderMode) ?? 'scroll';
+    notifyListeners();
+  }
+
+  /// Legacy path preference retained only for migration.
   Future<void> setDownloadPath(String path) async {
     final cleaned = path.trim().replaceAll(RegExp(r'[/\\]+$'), '');
     if (cleaned == _downloadPath) return;
